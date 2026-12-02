@@ -129,13 +129,7 @@ pub fn link_for(args: &[OsString], release: Option<Version>) -> Result<bool, Lin
     }
 
     let optimizer = wasm_opt(&output, release)?;
-
-    // Beside the `<bin>.wasm` cargo copies out of `deps/`, under the bin's own name.
     let directory = output.parent().unwrap_or(Path::new("."));
-    let directory = match directory.file_name() {
-        Some(name) if name == "deps" => directory.parent().unwrap_or(directory),
-        _ => directory,
-    };
     let stem = std::env::var("CARGO_BIN_NAME")
         .ok()
         .or_else(|| output.file_stem().map(|s| s.to_string_lossy().into_owned()))

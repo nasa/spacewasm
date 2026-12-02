@@ -74,7 +74,7 @@ With `--wasm-opt`, `--rustc` or `--clang` it prints that release's flags instead
 
 Set it as Cargo's linker for the Wasm target. It runs `rust-lld`; for an optimised
 link (`-O1` and up, which release profiles get) it then runs `wasm-opt`, writes
-`<bin>.sym` beside `<bin>.wasm`, and validates the result.
+`<bin>.sym` beside the module it linked, and validates the result.
 
 ```toml
 # .cargo/config.toml
