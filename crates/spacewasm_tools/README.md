@@ -251,12 +251,17 @@ for `run`) sets the decoder's `DecoderStack` lengths, to reproduce an embedder's
 
 ## The symbol file
 
-A Wasm module: the module as linked, DWARF intact, then two custom sections.
+A Wasm module: the module as linked, DWARF intact, then these custom sections.
 
 - `spacewasm.module`: the exact module that flies. `--module` is checked against it.
 - `spacewasm.offsets`: a version 3 source map, one generated line, whose segments
-  map a byte of the uplinked module to the linked byte it was optimised from.
-  Absent when the split moved no code byte.
+  map a code byte of the uplinked module to the linked code byte it was optimised
+  from, both counted from their code section's contents. Absent when nothing was
+  optimised.
+
+Offsets resolve relative to the code section, so a tool may rewrite every section
+of the module but its code after the split, e.g. to put a header first, and keep the
+symbol file by embedding the new module (`Symbols::with_module`).
 
 Addresses in the DWARF are linked addresses, so `llvm-dwarfdump` and
 `llvm-symbolizer` read a symbol file directly.

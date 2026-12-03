@@ -3,6 +3,9 @@
 //! `wasm-link` feeds `wasm-opt` an identity map where line N is byte N of the linked
 //! module, so the "original line" of each output segment is a linked offset. Only one
 //! line is ever generated, and `sources`/`names`/columns carry nothing.
+//!
+//! As stored, both sides count from their module's code section contents: [`rebase`]
+//! converts `wasm-opt`'s map, whose sides count from each module's first byte.
 
 use crate::error::{Error, Result};
 use crate::format::OFFSETS_SECTION;
@@ -56,6 +59,70 @@ impl Offsets {
         index.checked_sub(1).map(|i| self.0[i].1)
     }
 }
+
+/// `json`, `wasm-opt`'s map, with `generated` taken off every uplinked offset and
+/// `original` off every linked one. Both are deltas from the segment before, so only the
+/// first segment that carries each changes.
+pub fn rebase(json: &[u8], generated: u64, original: u64) -> Result<Vec<u8>> {
+    let mut map: serde_json::Value = serde_json::from_slice(json)
+        .map_err(|err| bad(format!("`{OFFSETS_SECTION}` is not a source map: {err}")))?;
+    let mappings = map
+        .get("mappings")
+        .and_then(|mappings| mappings.as_str())
+        .ok_or_else(|| bad(format!("`{OFFSETS_SECTION}` has no mappings")))?;
+
+    let (mut generated, mut original) = (Some(signed(generated)?), Some(signed(original)?));
+    let mut out = String::with_capacity(mappings.len());
+    for (index, segment) in mappings.split(',').enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        if generated.is_none() && original.is_none() {
+            out.push_str(segment);
+            continue;
+        }
+        let mut fields = vlq(segment)?;
+        if let Some(base) = generated.take() {
+            fields[0] -= base;
+        }
+        if fields.len() >= 4 {
+            if let Some(base) = original.take() {
+                fields[2] -= base;
+            }
+        }
+        for field in fields {
+            encode(field, &mut out);
+        }
+    }
+    map["mappings"] = out.into();
+    serde_json::to_vec(&map).map_err(|err| bad(err.to_string()))
+}
+
+fn signed(value: u64) -> Result<i64> {
+    i64::try_from(value).map_err(|_| bad(format!("`{OFFSETS_SECTION}` base {value} is too large")))
+}
+
+/// One base64 VLQ field.
+fn encode(value: i64, out: &mut String) {
+    let mut rest = if value < 0 {
+        ((-value) << 1) | 1
+    } else {
+        value << 1
+    };
+    loop {
+        let mut digit = rest & 31;
+        rest >>= 5;
+        if rest != 0 {
+            digit |= 32;
+        }
+        out.push(DIGITS[digit as usize] as char);
+        if rest == 0 {
+            break;
+        }
+    }
+}
+
+const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 fn offset(value: i64) -> Result<u64> {
     u64::try_from(value).map_err(|_| bad(format!("`{OFFSETS_SECTION}` maps to a negative offset")))
@@ -146,6 +213,32 @@ mod tests {
             "the unmapped byte at 0x13"
         );
         assert_eq!(offsets.linked(0x99), Some(0x24));
+    }
+
+    #[test]
+    fn encode_round_trips() {
+        for value in [0, 1, -1, 15, 16, -16, 1000, -123_456] {
+            let mut text = String::new();
+            encode(value, &mut text);
+            assert_eq!(vlq(&text).unwrap(), [value], "{text}");
+        }
+    }
+
+    #[test]
+    fn rebase_moves_both_sides() {
+        // 0x10 -> 0x20, a synthesised byte at 0x11, then 0x13 -> 0x23.
+        let rebased = rebase(&map("gBAgCA,C,EAGA"), 0x08, 0x18).unwrap();
+        let offsets = Offsets::parse(&rebased).unwrap();
+        assert_eq!(offsets.0, [(0x08, 0x08), (0x0b, 0x0b)]);
+    }
+
+    #[test]
+    fn rebase_finds_the_first_original_past_a_synthesised_byte() {
+        // A one-field segment first: only the generated side moves there.
+        // Synthesised at 0x10, then 0x11 -> 0x10 and 0x12 -> 0x11.
+        let rebased = rebase(&map("gB,CAgBA,CACA"), 0x10, 0x10).unwrap();
+        let offsets = Offsets::parse(&rebased).unwrap();
+        assert_eq!(offsets.0, [(0x01, 0x00), (0x02, 0x01)]);
     }
 
     #[test]

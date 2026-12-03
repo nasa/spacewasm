@@ -208,6 +208,61 @@ fn an_optimised_module_resolves_the_same_lines() {
     std::fs::remove_dir_all(&scratch).ok();
 }
 
+/// A custom section put in front of the module after the split moves every byte; the
+/// symbols, given the new module, must still resolve each PC to the same line.
+#[test]
+fn a_module_given_a_header_after_the_split_resolves_the_same_lines() {
+    let _decoder = decoder();
+    let scratch = tempdir();
+    let mut optimizers = vec![None];
+    if std::process::Command::new("wasm-opt")
+        .arg("--version")
+        .output()
+        .is_ok()
+    {
+        optimizers.push(Some(spacewasm_tools::Optimizer {
+            program: "wasm-opt".into(),
+            args: ["--mvp-features", "-O1"].map(String::from).to_vec(),
+        }));
+    } else {
+        eprintln!("wasm-opt not found; checking the unoptimised split only");
+    }
+    for optimizer in &optimizers {
+        let split = split(&module_with_dwarf(), optimizer.as_ref(), &scratch).unwrap();
+        let mut headed = split.module[..8].to_vec();
+        headed.extend_from_slice(&[0x00, 0x08, 0x03, b'f', b'p', b'1', 1, 2, 3, 4]);
+        headed.extend_from_slice(&split.module[8..]);
+
+        let rewritten = Symbols::with_module(&split.symbols, &headed).unwrap();
+        let symbols = Symbols::parse(&rewritten).unwrap();
+        assert!(symbols.describes(&headed));
+
+        let backtrace = flight_backtrace(&headed);
+        let hosts = host_modules_for(symbols.module()).unwrap();
+        let map = ir_map(symbols.module(), options(), hosts, DecoderLimits::default()).unwrap();
+        let lines: Vec<u32> = resolve_pcs(&symbols, &map, &backtrace)
+            .unwrap()
+            .iter()
+            .map(|entry| entry.frames[0].location.as_ref().unwrap().line)
+            .collect();
+        assert_eq!(
+            lines,
+            [PROBE_LINE, CALL_G_LINE, CALL_F_LINE],
+            "optimised: {}",
+            optimizer.is_some()
+        );
+    }
+    std::fs::remove_dir_all(&scratch).ok();
+}
+
+/// Only the sections around the code may change: other code would resolve to wrong lines.
+#[test]
+fn symbols_refuse_a_module_with_other_code() {
+    let split = split(&module_with_dwarf(), None, &std::env::temp_dir()).unwrap();
+    let other = wat::parse_str("(module (func (export \"main\") nop))").unwrap();
+    assert!(Symbols::with_module(&split.symbols, &other).is_err());
+}
+
 fn tempdir() -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("spacewasm-tools-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

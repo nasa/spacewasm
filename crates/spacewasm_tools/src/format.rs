@@ -2,9 +2,12 @@
 //! sections.
 //!
 //! * `spacewasm.module`: the exact module that flies.
-//! * `spacewasm.offsets`: a source map from each byte of that module to the linked byte
-//!   it was optimised from. Absent when nothing was optimised, since then the code
-//!   offsets of both agree.
+//! * `spacewasm.offsets`: a source map from each byte of that module's code to the
+//!   linked code byte it was optimised from, both counted from their code section's
+//!   contents. Absent when nothing was optimised, since then the code is the same bytes.
+//!
+//! So a module whose sections around its code change still resolves, once
+//! [`Symbols::with_module`] has embedded it.
 //!
 //! Being a Wasm module itself, a symbol file opens in `wasm-tools`, `llvm-dwarfdump` and
 //! `llvm-symbolizer` as it is: their addresses are linked addresses.
@@ -13,8 +16,10 @@ use crate::error::{Error, Result};
 use crate::offsets::Offsets;
 use crate::source::{Frame, Source};
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
 use std::rc::Rc;
+use wasm_encoder::{CustomSection, Encode, Section};
 use wasmparser::{Parser, Payload};
 
 pub const MODULE_SECTION: &str = "spacewasm.module";
@@ -24,10 +29,10 @@ pub const OFFSETS_SECTION: &str = "spacewasm.offsets";
 pub struct Symbols {
     /// The exact bytes uplinked.
     module: Vec<u8>,
-    /// `None` when nothing was optimised, so uplinked and linked offsets agree.
+    /// Where `module`'s code section contents start.
+    module_code: Option<u64>,
+    /// `None` when nothing was optimised, so code offsets in both modules agree.
     offsets: Option<Offsets>,
-    /// Where the linked module's code section contents start; DWARF counts from here.
-    linked_code: u64,
     source: Source,
 }
 
@@ -40,23 +45,20 @@ impl Symbols {
     pub fn parse(bytes: &[u8]) -> Result<Symbols> {
         let mut module = None;
         let mut offsets = None;
-        let mut linked_code = None;
         let mut dwarf: HashMap<String, Rc<[u8]>> = HashMap::new();
 
         for payload in Parser::new(0).parse_all(bytes) {
             let payload = payload
                 .map_err(|err| Error::Format(format!("not a readable Wasm module: {err}")))?;
-            match payload {
-                Payload::CodeSectionStart { range, .. } => linked_code = Some(range.start),
-                Payload::CustomSection(section) => match section.name() {
+            if let Payload::CustomSection(section) = payload {
+                match section.name() {
                     MODULE_SECTION => module = Some(section.data().to_vec()),
                     OFFSETS_SECTION => offsets = Some(Offsets::parse(section.data())?),
                     name if name.starts_with(".debug_") => {
                         dwarf.insert(name.to_string(), Rc::from(section.data()));
                     }
                     _ => {}
-                },
-                _ => {}
+                }
             }
         }
 
@@ -66,16 +68,14 @@ impl Symbols {
                  `spacewasm split` or `spacewasm link`"
             ))
         })?;
-        let linked_code =
-            linked_code.ok_or_else(|| Error::Format("it has no code section".into()))?;
         if dwarf.get(".debug_info").is_none_or(|info| info.is_empty()) {
             return Err(Error::NoDebugInfo);
         }
 
         Ok(Symbols {
+            module_code: code(&module)?.map(|code| code.start as u64),
             module,
             offsets,
-            linked_code,
             source: Source::new(dwarf)?,
         })
     }
@@ -99,17 +99,82 @@ impl Symbols {
                 self.module.len()
             )));
         }
-        let linked = match &self.offsets {
-            Some(offsets) => offsets.linked(offset).ok_or_else(|| {
+        let in_code = self
+            .module_code
+            .and_then(|code| offset.checked_sub(code))
+            .ok_or_else(|| {
+                Error::Position(format!(
+                    "offset {offset:#x} comes before the module's code section"
+                ))
+            })?;
+        // DWARF addresses count from the linked module's code section, as the map does.
+        let address = match &self.offsets {
+            Some(offsets) => offsets.linked(in_code).ok_or_else(|| {
                 Error::Position(format!("offset {offset:#x} is not in the module's code"))
             })?,
-            None => offset,
+            None => in_code,
         };
-        let address = linked.checked_sub(self.linked_code).ok_or_else(|| {
-            Error::Position(format!(
-                "offset {offset:#x} comes before the module's code section"
-            ))
-        })?;
         self.source.frames(address)
     }
+
+    /// `symbols`, a symbol file, describing `module` instead of the module it embeds.
+    ///
+    /// For a module rewritten after the split, e.g. given a header: any section may
+    /// change but the code, which must be the same bytes, since that is all the offsets
+    /// and the debug info describe.
+    pub fn with_module(symbols: &[u8], module: &[u8]) -> Result<Vec<u8>> {
+        let old = Symbols::parse(symbols)?;
+        if code_bytes(&old.module)? != code_bytes(module)? {
+            return Err(Error::Format(
+                "the module's code is not the code these symbols describe".into(),
+            ));
+        }
+        let mut out = symbols
+            .get(..8)
+            .ok_or_else(|| Error::Format("shorter than the Wasm header".into()))?
+            .to_vec();
+        for payload in Parser::new(0).parse_all(symbols) {
+            let payload = payload
+                .map_err(|err| Error::Format(format!("not a readable Wasm module: {err}")))?;
+            if let Payload::CustomSection(section) = &payload {
+                if section.name() == MODULE_SECTION {
+                    continue;
+                }
+            }
+            if let Some((id, range)) = payload.as_section() {
+                let body = &symbols[range.start as usize..range.end as usize];
+                out.push(id);
+                body.len().encode(&mut out);
+                out.extend_from_slice(body);
+            }
+        }
+        append(&mut out, MODULE_SECTION, module);
+        Ok(out)
+    }
+}
+
+/// The range of `module`'s code section contents, if it has one.
+pub(crate) fn code(module: &[u8]) -> Result<Option<Range<usize>>> {
+    for payload in Parser::new(0).parse_all(module) {
+        match payload {
+            Ok(Payload::CodeSectionStart { range, .. }) => {
+                return Ok(Some(range.start as usize..range.end as usize));
+            }
+            Ok(_) => {}
+            Err(err) => return Err(Error::Format(format!("not a readable Wasm module: {err}"))),
+        }
+    }
+    Ok(None)
+}
+
+fn code_bytes(module: &[u8]) -> Result<&[u8]> {
+    Ok(code(module)?.map_or(&[][..], |range| &module[range]))
+}
+
+pub(crate) fn append(out: &mut Vec<u8>, name: &str, data: &[u8]) {
+    CustomSection {
+        name: name.into(),
+        data: data.into(),
+    }
+    .append_to(out);
 }
