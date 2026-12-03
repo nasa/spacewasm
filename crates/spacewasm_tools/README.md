@@ -166,8 +166,9 @@ after the first is a caller's `call` instruction, exactly. The first is the faul
 instruction after a trap, the `call` that paused while a host call has paused, and the
 next instruction to run out of fuel.
 
-Resolving a PC replays the load to recover the IR layout, so it needs the compiler
-options the flight store had (as for `validate`), and `--base` if other modules were
+`--module` is the module that flew, which the symbol file does not carry. Resolving a
+PC replays its load to recover the IR layout, so it needs the compiler options the
+flight store had (as for `validate`), and `--base` if other modules were
 loaded into the store first. `--offset` takes byte offsets into the uplinked module
 instead, and needs none of that.
 
@@ -251,12 +252,17 @@ for `run`) sets the decoder's `DecoderStack` lengths, to reproduce an embedder's
 
 ## The symbol file
 
-A Wasm module: the module as linked, DWARF intact, then two custom sections.
+A Wasm module: the module as linked, DWARF intact, then these custom sections.
 
-- `spacewasm.module`: the exact module that flies. `--module` is checked against it.
-- `spacewasm.offsets`: a version 3 source map, one generated line, whose segments
-  map a byte of the uplinked module to the linked byte it was optimised from.
-  Absent when the split moved no code byte.
+- `spacewasm.code`: the 64-bit FNV-1a hash of the uplinked module's code section
+  contents, little-endian.
+  `backtrace` refuses a `--module` whose code hashes differently. Nothing else in
+  the module is described, so a tool may rewrite its other sections after the split,
+  e.g. to put a header first, and the symbol file still applies.
+- `spacewasm.offsets`: from each code byte of the uplinked module to the linked code
+  byte it was optimised from, both counted from their code section's contents: a
+  LEB128 count, then per entry the LEB128 step in uplinked offset and the signed
+  LEB128 step in linked offset. Absent when nothing was optimised.
 
 Addresses in the DWARF are linked addresses, so `llvm-dwarfdump` and
 `llvm-symbolizer` read a symbol file directly.

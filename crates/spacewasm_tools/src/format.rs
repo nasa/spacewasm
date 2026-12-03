@@ -1,10 +1,13 @@
-//! The symbol file: a module as linked, debug info and all, followed by two custom
-//! sections.
+//! The symbol file: a module as linked, debug info and all, followed by custom sections.
 //!
-//! * `spacewasm.module`: the exact module that flies.
-//! * `spacewasm.offsets`: a source map from each byte of that module to the linked byte
-//!   it was optimised from. Absent when nothing was optimised, since then the code
-//!   offsets of both agree.
+//! * `spacewasm.code`: the 64-bit FNV-1a hash of the code section contents of the module
+//!   that flies, little-endian.
+//!   Only its code decides what an offset resolves to, so any other section of that
+//!   module may change after the split, e.g. to put a header first, and these symbols
+//!   still describe it.
+//! * `spacewasm.offsets`: from each code byte of that module to the linked code byte it
+//!   was optimised from, as [`Offsets::encode`] writes it. Absent when nothing was
+//!   optimised, since then the code is the same bytes.
 //!
 //! Being a Wasm module itself, a symbol file opens in `wasm-tools`, `llvm-dwarfdump` and
 //! `llvm-symbolizer` as it is: their addresses are linked addresses.
@@ -13,103 +16,131 @@ use crate::error::{Error, Result};
 use crate::offsets::Offsets;
 use crate::source::{Frame, Source};
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
 use std::rc::Rc;
 use wasmparser::{Parser, Payload};
 
-pub const MODULE_SECTION: &str = "spacewasm.module";
+pub const CODE_SECTION: &str = "spacewasm.code";
 pub const OFFSETS_SECTION: &str = "spacewasm.offsets";
 
-/// One symbol file, ready to resolve offsets into the module it describes.
+/// A symbol file, read against the module it describes.
 pub struct Symbols {
-    /// The exact bytes uplinked.
-    module: Vec<u8>,
-    /// `None` when nothing was optimised, so uplinked and linked offsets agree.
+    /// Where the uplinked module's code section contents start, and its length.
+    code: Range<u64>,
+    module_len: u64,
+    /// `None` when nothing was optimised, so code offsets in both modules agree.
     offsets: Option<Offsets>,
-    /// Where the linked module's code section contents start; DWARF counts from here.
-    linked_code: u64,
     source: Source,
 }
 
 impl Symbols {
-    pub fn read(path: &Path) -> Result<Symbols> {
-        let bytes = std::fs::read(path)?;
-        Symbols::parse(&bytes)
+    /// [`Symbols::parse`], from files.
+    pub fn read(symbols: &Path, module: &Path) -> Result<Symbols> {
+        Symbols::parse(&std::fs::read(symbols)?, &std::fs::read(module)?)
     }
 
-    pub fn parse(bytes: &[u8]) -> Result<Symbols> {
-        let mut module = None;
+    /// `symbols`, a symbol file, for `module`, the module that flew.
+    /// [`Error::Mismatch`] when its code is not the code these symbols describe.
+    pub fn parse(symbols: &[u8], module: &[u8]) -> Result<Symbols> {
+        let mut hash = None;
         let mut offsets = None;
-        let mut linked_code = None;
         let mut dwarf: HashMap<String, Rc<[u8]>> = HashMap::new();
 
-        for payload in Parser::new(0).parse_all(bytes) {
+        for payload in Parser::new(0).parse_all(symbols) {
             let payload = payload
                 .map_err(|err| Error::Format(format!("not a readable Wasm module: {err}")))?;
-            match payload {
-                Payload::CodeSectionStart { range, .. } => linked_code = Some(range.start),
-                Payload::CustomSection(section) => match section.name() {
-                    MODULE_SECTION => module = Some(section.data().to_vec()),
-                    OFFSETS_SECTION => offsets = Some(Offsets::parse(section.data())?),
+            if let Payload::CustomSection(section) = payload {
+                match section.name() {
+                    CODE_SECTION => hash = Some(section.data().to_vec()),
+                    OFFSETS_SECTION => offsets = Some(Offsets::decode(section.data())?),
                     name if name.starts_with(".debug_") => {
                         dwarf.insert(name.to_string(), Rc::from(section.data()));
                     }
                     _ => {}
-                },
-                _ => {}
+                }
             }
         }
 
-        let module = module.ok_or_else(|| {
+        let hash = hash.ok_or_else(|| {
             Error::Format(format!(
-                "it has no `{MODULE_SECTION}` section, so it was not written by \
+                "it has no `{CODE_SECTION}` section, so it was not written by \
                  `spacewasm split` or `spacewasm link`"
             ))
         })?;
-        let linked_code =
-            linked_code.ok_or_else(|| Error::Format("it has no code section".into()))?;
+        let code = code(module)?;
+        if hash != code_hash(&module[code.clone()]) {
+            return Err(Error::Mismatch);
+        }
         if dwarf.get(".debug_info").is_none_or(|info| info.is_empty()) {
             return Err(Error::NoDebugInfo);
         }
 
         Ok(Symbols {
-            module,
+            code: code.start as u64..code.end as u64,
+            module_len: module.len() as u64,
             offsets,
-            linked_code,
             source: Source::new(dwarf)?,
         })
-    }
-
-    /// Whether `uplinked` is the module these symbols describe.
-    pub fn describes(&self, uplinked: &[u8]) -> bool {
-        self.module == uplinked
-    }
-
-    /// The module that flies, as embedded in the symbol file.
-    pub fn module(&self) -> &[u8] {
-        &self.module
     }
 
     /// The inline chain at `offset`, innermost first. `offset` is a byte offset into the
     /// uplinked module, from its first byte.
     pub fn frames(&self, offset: u64) -> Result<Vec<Frame>> {
-        if offset >= self.module.len() as u64 {
+        if offset >= self.module_len {
             return Err(Error::Position(format!(
                 "offset {offset:#x} is past the end of the {}-byte module",
-                self.module.len()
+                self.module_len
             )));
         }
-        let linked = match &self.offsets {
-            Some(offsets) => offsets.linked(offset).ok_or_else(|| {
+        if !self.code.contains(&offset) {
+            return Err(Error::Position(format!(
+                "offset {offset:#x} is not in the module's code"
+            )));
+        }
+        let in_code = offset - self.code.start;
+        // DWARF addresses count from the linked module's code section, as the map does.
+        let address = match &self.offsets {
+            Some(offsets) => offsets.linked(in_code).ok_or_else(|| {
                 Error::Position(format!("offset {offset:#x} is not in the module's code"))
             })?,
-            None => offset,
+            None => in_code,
         };
-        let address = linked.checked_sub(self.linked_code).ok_or_else(|| {
-            Error::Position(format!(
-                "offset {offset:#x} comes before the module's code section"
-            ))
-        })?;
         self.source.frames(address)
+    }
+}
+
+/// The range of `module`'s code section contents; empty for a module with none.
+pub(crate) fn code(module: &[u8]) -> Result<Range<usize>> {
+    for payload in Parser::new(0).parse_all(module) {
+        match payload {
+            Ok(Payload::CodeSectionStart { range, .. }) => {
+                return Ok(range.start as usize..range.end as usize);
+            }
+            Ok(_) => {}
+            Err(err) => return Err(Error::Format(format!("not a readable Wasm module: {err}"))),
+        }
+    }
+    Ok(0..0)
+}
+
+/// FNV-1a: no dependency, and two builds sharing a hash by accident is not a real risk.
+pub(crate) fn code_hash(code: &[u8]) -> [u8; 8] {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &byte in code {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash.to_le_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::code_hash;
+
+    #[test]
+    fn code_hash_is_fnv_1a() {
+        assert_eq!(code_hash(b""), 0xcbf2_9ce4_8422_2325u64.to_le_bytes());
+        assert_eq!(code_hash(b"a"), 0xaf63_dc4c_8601_ec8cu64.to_le_bytes());
+        assert_eq!(code_hash(b"foobar"), 0x8594_4171_f739_67e8u64.to_le_bytes());
     }
 }

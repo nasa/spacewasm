@@ -5,20 +5,17 @@ use crate::args::BacktraceArgs;
 use spacewasm_tools::{Resolved, Symbols, host_modules_for, ir_map, resolve_offsets, resolve_pcs};
 
 pub fn run(args: &BacktraceArgs) -> Outcome {
+    let module =
+        std::fs::read(&args.module).map_err(|err| format!("{}: {err}", args.module.display()))?;
     let symbols =
-        Symbols::read(&args.symbols).map_err(|err| format!("{}: {err}", args.symbols.display()))?;
-
-    if let Some(module) = &args.module {
-        let flown = std::fs::read(module).map_err(|err| format!("{}: {err}", module.display()))?;
-        if !symbols.describes(&flown) {
-            return Err(format!(
-                "{} is not the module {} was built for; the lines it named would be wrong",
-                module.display(),
-                args.symbols.display()
-            )
-            .into());
-        }
-    }
+        std::fs::read(&args.symbols).map_err(|err| format!("{}: {err}", args.symbols.display()))?;
+    let symbols = Symbols::parse(&symbols, &module).map_err(|err| {
+        format!(
+            "{} with {}: {err}",
+            args.symbols.display(),
+            args.module.display()
+        )
+    })?;
 
     let resolved = match args.pc.is_empty() {
         true => resolve_offsets(&symbols, &args.offset)?,
@@ -31,9 +28,9 @@ pub fn run(args: &BacktraceArgs) -> Outcome {
                         .ok_or_else(|| format!("PC {pc:#x} is below --base {:#x}", args.base))
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            let hosts = host_modules_for(symbols.module())?;
+            let hosts = host_modules_for(&module)?;
             let map = ir_map(
-                symbols.module(),
+                &module,
                 args.compiler.options(),
                 hosts,
                 args.compiler.decoder_limits,

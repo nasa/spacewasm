@@ -156,7 +156,7 @@ pub struct SplitArgs {
 
 #[derive(Args)]
 pub struct ValidateArgs {
-    /// The modules to load; a symbol file validates the module it describes.
+    /// The modules to load.
     #[arg(required = true)]
     pub modules: Vec<PathBuf>,
 
@@ -191,9 +191,9 @@ pub struct BacktraceArgs {
     #[arg(long, value_parser = number::<u64>, value_delimiter = ',', num_args = 1..)]
     pub offset: Vec<u64>,
 
-    /// The module that flew, checked against the one the symbols were built for.
+    /// The module that flew. Refused unless its code is the code the symbols describe.
     #[arg(long, value_name = "PATH")]
-    pub module: Option<PathBuf>,
+    pub module: PathBuf,
 
     /// Where the module's code starts in the flight engine's IR, if other modules were
     /// loaded into its store before it. Subtracted from every PC.
@@ -288,14 +288,36 @@ mod tests {
             _ => unreachable!(),
         };
         assert_eq!(
-            pcs(&["s", "backtrace", "a.sym", "--pc", "0x10,4"]),
+            pcs(&[
+                "s",
+                "backtrace",
+                "a.sym",
+                "--module",
+                "a.wasm",
+                "--pc",
+                "0x10,4"
+            ]),
             [0x10, 4]
         );
         assert_eq!(
-            pcs(&["s", "backtrace", "a.sym", "--pc", "1", "--pc", "2"]),
+            pcs(&[
+                "s",
+                "backtrace",
+                "a.sym",
+                "--module",
+                "a.wasm",
+                "--pc",
+                "1",
+                "--pc",
+                "2"
+            ]),
             [1, 2]
         );
-        assert!(Cli::try_parse_from(["s", "backtrace", "a.sym"]).is_err());
+        assert!(Cli::try_parse_from(["s", "backtrace", "a.sym", "--module", "a.wasm"]).is_err());
+        assert!(
+            Cli::try_parse_from(["s", "backtrace", "a.sym", "--pc", "1"]).is_err(),
+            "the module is required"
+        );
     }
 
     /// `spacewasi`'s flags, unchanged, and arguments after the module go to it.
@@ -347,7 +369,13 @@ mod tests {
             given
         );
         assert_eq!(
-            limits(&[&["s", "backtrace", "a.sym", "--pc", "1"], &flag[..]].concat()),
+            limits(
+                &[
+                    &["s", "backtrace", "a.sym", "--module", "a.wasm", "--pc", "1"],
+                    &flag[..]
+                ]
+                .concat()
+            ),
             given
         );
         assert_eq!(

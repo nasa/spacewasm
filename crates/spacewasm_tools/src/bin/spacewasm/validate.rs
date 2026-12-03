@@ -3,20 +3,12 @@
 
 use crate::Outcome;
 use crate::args::ValidateArgs;
-use spacewasm_tools::{Heap, HeapPages, Symbols, host_modules_for, validate};
+use spacewasm_tools::{Heap, HeapPages, host_modules_for, validate};
 
 pub fn run(args: &ValidateArgs) -> Outcome {
     let mut all = true;
     for path in &args.modules {
-        let bytes = std::fs::read(path).map_err(|err| format!("{}: {err}", path.display()))?;
-        // A symbol file stands for the module it carries.
-        let module = match path.extension().is_some_and(|extension| extension == "sym") {
-            true => Symbols::parse(&bytes)
-                .map_err(|err| format!("{}: {err}", path.display()))?
-                .module()
-                .to_vec(),
-            false => bytes,
-        };
+        let module = std::fs::read(path).map_err(|err| format!("{}: {err}", path.display()))?;
 
         let hosts =
             host_modules_for(&module).map_err(|err| format!("{}: {err}", path.display()))?;

@@ -54,7 +54,7 @@ pub use features::{
     rustc_target_features, rustc_target_features_for, supported_in, wasm_opt_flags,
     wasm_opt_flags_for,
 };
-pub use format::{MODULE_SECTION, OFFSETS_SECTION, Symbols};
+pub use format::{CODE_SECTION, OFFSETS_SECTION, Symbols};
 pub use heap::{Heap, HeapError, HeapPages, HeapRecorder, PageUse, SectionHeap};
 pub use hosts::host_modules_for;
 pub use ir::IrMap;
