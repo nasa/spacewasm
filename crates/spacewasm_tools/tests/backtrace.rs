@@ -126,14 +126,13 @@ fn a_host_call_backtrace_names_each_calling_line() {
     let _decoder = decoder();
     let scratch = std::env::temp_dir();
     let split = split(&module_with_dwarf(), None, &scratch).unwrap();
-    let symbols = Symbols::parse(&split.symbols).unwrap();
-    assert!(symbols.describes(&split.module));
+    let symbols = Symbols::parse(&split.symbols, &split.module).unwrap();
 
     let backtrace = flight_backtrace(&split.module);
     assert_eq!(backtrace.len(), 3, "g, f and main: {backtrace:x?}");
 
-    let hosts = host_modules_for(symbols.module()).unwrap();
-    let map = ir_map(symbols.module(), options(), hosts, DecoderLimits::default()).unwrap();
+    let hosts = host_modules_for(&split.module).unwrap();
+    let map = ir_map(&split.module, options(), hosts, DecoderLimits::default()).unwrap();
     // Paused in a host call, every entry is a `call` itself: nothing to adjust.
     let resolved = resolve_pcs(&symbols, &map, &backtrace).unwrap();
 
@@ -194,11 +193,11 @@ fn an_optimised_module_resolves_the_same_lines() {
         args: ["--mvp-features", "-O1"].map(String::from).to_vec(),
     };
     let split = split(&module_with_dwarf(), Some(&optimizer), &scratch).unwrap();
-    let symbols = Symbols::parse(&split.symbols).unwrap();
+    let symbols = Symbols::parse(&split.symbols, &split.module).unwrap();
 
     let backtrace = flight_backtrace(&split.module);
-    let hosts = host_modules_for(symbols.module()).unwrap();
-    let map = ir_map(symbols.module(), options(), hosts, DecoderLimits::default()).unwrap();
+    let hosts = host_modules_for(&split.module).unwrap();
+    let map = ir_map(&split.module, options(), hosts, DecoderLimits::default()).unwrap();
     let resolved = resolve_pcs(&symbols, &map, &backtrace).unwrap();
     let lines: Vec<u32> = resolved
         .iter()
@@ -206,6 +205,61 @@ fn an_optimised_module_resolves_the_same_lines() {
         .collect();
     assert_eq!(lines, [PROBE_LINE, CALL_G_LINE, CALL_F_LINE]);
     std::fs::remove_dir_all(&scratch).ok();
+}
+
+/// A section put in front of the module after the split moves every byte; the same
+/// symbol file, unchanged, must still resolve each PC to the same line.
+#[test]
+fn a_module_given_a_header_after_the_split_resolves_the_same_lines() {
+    let _decoder = decoder();
+    let scratch = tempdir();
+    let mut optimizers = vec![None];
+    if std::process::Command::new("wasm-opt")
+        .arg("--version")
+        .output()
+        .is_ok()
+    {
+        optimizers.push(Some(spacewasm_tools::Optimizer {
+            program: "wasm-opt".into(),
+            args: ["--mvp-features", "-O1"].map(String::from).to_vec(),
+        }));
+    } else {
+        eprintln!("wasm-opt not found; checking the unoptimised split only");
+    }
+    for optimizer in &optimizers {
+        let split = split(&module_with_dwarf(), optimizer.as_ref(), &scratch).unwrap();
+        let mut headed = split.module[..8].to_vec();
+        headed.extend_from_slice(&[0x00, 0x08, 0x03, b'f', b'p', b'1', 1, 2, 3, 4]);
+        headed.extend_from_slice(&split.module[8..]);
+
+        let symbols = Symbols::parse(&split.symbols, &headed).unwrap();
+        let backtrace = flight_backtrace(&headed);
+        let hosts = host_modules_for(&headed).unwrap();
+        let map = ir_map(&headed, options(), hosts, DecoderLimits::default()).unwrap();
+        let lines: Vec<u32> = resolve_pcs(&symbols, &map, &backtrace)
+            .unwrap()
+            .iter()
+            .map(|entry| entry.frames[0].location.as_ref().unwrap().line)
+            .collect();
+        assert_eq!(
+            lines,
+            [PROBE_LINE, CALL_G_LINE, CALL_F_LINE],
+            "optimised: {}",
+            optimizer.is_some()
+        );
+    }
+    std::fs::remove_dir_all(&scratch).ok();
+}
+
+/// Other code would resolve to wrong lines, so it is refused.
+#[test]
+fn symbols_refuse_a_module_with_other_code() {
+    let split = split(&module_with_dwarf(), None, &std::env::temp_dir()).unwrap();
+    let other = wat::parse_str("(module (func (export \"main\") nop))").unwrap();
+    assert!(matches!(
+        Symbols::parse(&split.symbols, &other),
+        Err(spacewasm_tools::Error::Mismatch)
+    ));
 }
 
 fn tempdir() -> std::path::PathBuf {

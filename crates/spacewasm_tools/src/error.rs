@@ -8,6 +8,8 @@ pub enum Error {
     Format(String),
     /// The symbol file was built without debug info.
     NoDebugInfo,
+    /// The module's code is not the code the symbol file describes.
+    Mismatch,
     /// The DWARF is there but `gimli` cannot read it.
     Dwarf(String),
     /// An offset or PC that is not inside the module's code.
@@ -22,6 +24,10 @@ impl fmt::Display for Error {
             Error::NoDebugInfo => f.write_str(
                 "the symbol file has no debug info. Link with debug info (`debug = true` in \
                  the Cargo profile) before splitting",
+            ),
+            Error::Mismatch => f.write_str(
+                "the module is not the one these symbols were built for; the lines they \
+                 named would be wrong",
             ),
             Error::Dwarf(why) => write!(f, "the symbol file's debug info is unreadable: {why}"),
             Error::Io(err) => write!(f, "{err}"),

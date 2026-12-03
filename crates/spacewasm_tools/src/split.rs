@@ -7,7 +7,8 @@
 //! N is linked byte N) is what makes its output map read that way.
 
 use crate::features::Version;
-use crate::format::{MODULE_SECTION, OFFSETS_SECTION};
+use crate::format::{CODE_SECTION, OFFSETS_SECTION, code, code_hash};
+use crate::offsets::Offsets;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -47,7 +48,8 @@ impl Optimizer {
 pub struct Split {
     /// The module to uplink: no debug info, no custom sections.
     pub module: Vec<u8>,
-    /// The symbol file to keep on the ground.
+    /// The symbol file to keep on the ground. It describes any module with `module`'s
+    /// code, whatever its other sections.
     pub symbols: Vec<u8>,
 }
 
@@ -86,27 +88,27 @@ pub fn split(
     optimizer: Option<&Optimizer>,
     scratch: &Path,
 ) -> Result<Split, SplitError> {
+    // Stripping leaves the code bytes as they were, so it needs no map.
     let (module, offsets) = match optimizer {
-        None => {
-            let module = strip(linked)?;
-            // `rust-lld` puts every custom section last, so stripping moves no code byte
-            // and the symbol file needs no map. Anything else gets one.
-            let shift = code_start(linked)? - code_start(&module)?;
-            let offsets = (shift != 0)
-                .then(|| shifted_map(&module, shift))
-                .transpose()?;
-            (module, offsets)
-        }
+        None => (strip(linked)?, None),
         Some(optimizer) => {
             let (module, map) = optimize(linked, optimizer, scratch)?;
-            (module, Some(map))
+            let code_start = |module: &[u8]| -> Result<u64, SplitError> {
+                Ok(code(module)
+                    .map_err(|err| SplitError::Unreadable(err.to_string()))?
+                    .start as u64)
+            };
+            let offsets = Offsets::from_source_map(&map, code_start(&module)?, code_start(linked)?)
+                .map_err(|err| SplitError::Optimizer(err.to_string()))?;
+            (module, Some(offsets))
         }
     };
 
+    let code = code(&module).map_err(|err| SplitError::Unreadable(err.to_string()))?;
     let mut symbols = linked.to_vec();
-    append(&mut symbols, MODULE_SECTION, &module);
+    append(&mut symbols, CODE_SECTION, &code_hash(&module[code]));
     if let Some(offsets) = offsets {
-        append(&mut symbols, OFFSETS_SECTION, &offsets);
+        append(&mut symbols, OFFSETS_SECTION, &offsets.encode());
     }
     Ok(Split { module, symbols })
 }
@@ -130,68 +132,6 @@ pub fn strip(module: &[u8]) -> Result<Vec<u8>, SplitError> {
         }
     }
     Ok(out)
-}
-
-/// Where the code section's contents start; 0 for a module with no code.
-fn code_start(module: &[u8]) -> Result<usize, SplitError> {
-    for payload in Parser::new(0).parse_all(module) {
-        let payload = payload.map_err(|err| SplitError::Unreadable(err.to_string()))?;
-        if let wasmparser::Payload::CodeSectionStart { range, .. } = payload {
-            return Ok(range.start as usize);
-        }
-    }
-    Ok(0)
-}
-
-/// A source map from each code byte of `stripped` to the linked byte `shift` later.
-fn shifted_map(stripped: &[u8], shift: usize) -> Result<Vec<u8>, SplitError> {
-    let start = code_start(stripped)?;
-    let end = Parser::new(0)
-        .parse_all(stripped)
-        .filter_map(Result::ok)
-        .find_map(|payload| match payload {
-            wasmparser::Payload::CodeSectionStart { range, .. } => Some(range.end as usize),
-            _ => None,
-        })
-        .unwrap_or(start);
-
-    let mut mappings = String::new();
-    let (mut column, mut line) = (0i64, 0i64);
-    for byte in start..end {
-        if !mappings.is_empty() {
-            mappings.push(',');
-        }
-        let (byte, linked) = (byte as i64, (byte + shift) as i64);
-        for field in [byte - column, 0, linked - line, 0] {
-            vlq(field, &mut mappings);
-        }
-        (column, line) = (byte, linked);
-    }
-    Ok(
-        format!(r#"{{"version":3,"sources":["linked"],"names":[],"mappings":"{mappings}"}}"#)
-            .into_bytes(),
-    )
-}
-
-/// One base64 VLQ field.
-fn vlq(value: i64, out: &mut String) {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut rest = if value < 0 {
-        ((-value) << 1) | 1
-    } else {
-        value << 1
-    };
-    loop {
-        let mut digit = rest & 31;
-        rest >>= 5;
-        if rest != 0 {
-            digit |= 32;
-        }
-        out.push(DIGITS[digit as usize] as char);
-        if rest == 0 {
-            break;
-        }
-    }
 }
 
 fn append(out: &mut Vec<u8>, name: &str, data: &[u8]) {
@@ -281,18 +221,9 @@ mod tests {
 
     use wasmparser::Payload;
 
+    /// A custom section before the code moves it; stripping must not need a map for that.
     #[test]
-    fn vlq_round_trips_through_the_reader() {
-        let mut encoded = String::new();
-        for value in [0, 1, -1, 15, 16, -16, 1000] {
-            vlq(value, &mut encoded);
-        }
-        assert_eq!(encoded, "ACDegBhBw+B");
-    }
-
-    /// A custom section before the code moves it; stripping must then say where to.
-    #[test]
-    fn stripping_a_leading_custom_section_maps_the_shift() {
+    fn stripping_a_leading_custom_section_writes_no_map() {
         let linked = wat::parse_str(
             r#"(module
                  (@custom "lead" (before func) "0123456789")
@@ -300,23 +231,22 @@ mod tests {
         )
         .unwrap();
         let split = split(&linked, None, Path::new(".")).unwrap();
-        let symbols_code = code_start(&linked).unwrap();
-        let module_code = code_start(&split.module).unwrap();
-        assert!(symbols_code > module_code, "the custom section came first");
+        let (linked_code, module_code) = (code(&linked).unwrap(), code(&split.module).unwrap());
+        assert!(
+            linked_code.start > module_code.start,
+            "the custom section came first"
+        );
+        assert_eq!(linked[linked_code], split.module[module_code]);
 
-        let offsets = Parser::new(0)
+        let names: Vec<_> = Parser::new(0)
             .parse_all(&split.symbols)
-            .find_map(|p| match p.unwrap() {
-                Payload::CustomSection(c) if c.name() == OFFSETS_SECTION => {
-                    Some(crate::offsets::Offsets::parse(c.data()).unwrap())
-                }
+            .filter_map(|p| match p.unwrap() {
+                Payload::CustomSection(c) => Some(c.name().to_string()),
                 _ => None,
             })
-            .expect("a shifted strip writes offsets");
-        assert_eq!(
-            offsets.linked(module_code as u64),
-            Some(symbols_code as u64)
-        );
+            .collect();
+        assert!(names.contains(&CODE_SECTION.to_string()), "{names:?}");
+        assert!(!names.contains(&OFFSETS_SECTION.to_string()), "{names:?}");
     }
 
     #[test]
