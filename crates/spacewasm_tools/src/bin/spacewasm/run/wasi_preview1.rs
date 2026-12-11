@@ -216,6 +216,7 @@ pub fn make_wasi_preview1_module(
             wasi_binding!(wasi_ctx_two, fd_pwrite, "iiiIi", "i", [i, i, i, I, i]),
             wasi_binding!(wasi_ctx_two, fd_read, "iiii", "i", [i, i, i, i]),
             wasi_binding!(wasi_ctx_two, fd_readdir, "iiiIi", "i", [i, i, i, I, i]),
+            wasi_binding!(wasi_ctx_two, fd_renumber, "ii", "i", [i, i]),
             wasi_binding!(wasi_ctx_two, fd_seek, "iIii", "i", [i, I, i, i]),
             wasi_binding!(wasi_ctx_two, fd_sync, "i", "i", [i]),
             wasi_binding!(wasi_ctx_two, fd_tell, "ii", "i", [i, i]),
