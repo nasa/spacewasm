@@ -92,16 +92,18 @@ run_one() {
   status=$?
 
   if [ "$status" -eq 0 ]; then
-    # `--exact` with a name libtest cannot match is a *successful* run of zero
-    # tests, so a zero exit status alone does not distinguish "passed" from
-    # "never ran". libtest prints "running 0 tests" in exactly that case; a
-    # test that is present but ignored still prints "running 1 test".
-    if printf '%s\n' "$out" | grep -q '^running 0 tests$'; then
+    # A zero exit status only says nothing failed. `--exact` with a name
+    # libtest cannot match is a successful run of zero tests, and a test that
+    # turns out to be #[ignore]d at run time (its ignore keyed on something the
+    # listing build above does not share, such as a cargo feature) is a
+    # successful run of one ignored test. Record a pass only on libtest's own
+    # report that exactly one test passed.
+    if printf '%s\n' "$out" | grep -q '^test result: ok\. 1 passed;'; then
+      printf 'PASS\t%s\t%s\n' "$label" "$name"
+    else
       printf 'NOTRUN\t%s\t%s\n' "$label" "$name"
       echo "!!! DID NOT RUN: $label :: $name" >&2
       echo "$out" >&2
-    else
-      printf 'PASS\t%s\t%s\n' "$label" "$name"
     fi
   elif [ "$status" -eq 124 ]; then
     printf 'TIMEOUT\t%s\t%s\n' "$label" "$name"
@@ -143,7 +145,7 @@ if [ -n "$fail_lines" ]; then
   echo "$fail_lines" | awk -F'\t' '{print "  - " $2 " :: " $3}'
 fi
 if [ -n "$notrun_lines" ]; then
-  echo "Did not run (filter matched no test):"
+  echo "Did not run (no test matched, or it was ignored at run time):"
   echo "$notrun_lines" | awk -F'\t' '{print "  - " $2 " :: " $3}'
 fi
 if [ -n "$unaccounted" ]; then
