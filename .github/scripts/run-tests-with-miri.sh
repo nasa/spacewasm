@@ -92,7 +92,19 @@ run_one() {
   status=$?
 
   if [ "$status" -eq 0 ]; then
-    printf 'PASS\t%s\t%s\n' "$label" "$name"
+    # A zero exit status only says nothing failed. `--exact` with a name
+    # libtest cannot match is a successful run of zero tests, and a test that
+    # turns out to be #[ignore]d at run time (its ignore keyed on something the
+    # listing build above does not share, such as a cargo feature) is a
+    # successful run of one ignored test. Record a pass only on libtest's own
+    # report that exactly one test passed.
+    if printf '%s\n' "$out" | grep -q '^test result: ok\. 1 passed;'; then
+      printf 'PASS\t%s\t%s\n' "$label" "$name"
+    else
+      printf 'NOTRUN\t%s\t%s\n' "$label" "$name"
+      echo "!!! DID NOT RUN: $label :: $name" >&2
+      echo "$out" >&2
+    fi
   elif [ "$status" -eq 124 ]; then
     printf 'TIMEOUT\t%s\t%s\n' "$label" "$name"
     echo "!!! TIMED OUT after ${TIMEOUT_SECS}s: $label :: $name" >&2
@@ -104,11 +116,18 @@ run_one() {
 }
 export -f run_one
 
-xargs -P "$jobs" -L1 bash -c 'run_one "$@"' _ <"$pairs_file" >>"$results_file"
+xargs_status=0
+xargs -P "$jobs" -L1 bash -c 'run_one "$@"' _ <"$pairs_file" >>"$results_file" || xargs_status=$?
 
 pass_count=$(grep -c '^PASS' "$results_file" || true)
 timeout_lines=$(grep '^TIMEOUT' "$results_file" || true)
 fail_lines=$(grep '^FAIL' "$results_file" || true)
+notrun_lines=$(grep '^NOTRUN' "$results_file" || true)
+# Every enumerated test must have produced a line above. A worker that dies
+# before it prints one — an OOM kill, a cancelled job, xargs failing to fork —
+# is otherwise counted as neither a pass nor a failure.
+accounted=$(wc -l <"$results_file")
+unaccounted=$(comm -23 <(sort "$pairs_file") <(cut -f2,3 "$results_file" | sort))
 
 echo
 echo "$pass_count / $total tests passed."
@@ -125,7 +144,19 @@ if [ -n "$fail_lines" ]; then
   echo "Failed:"
   echo "$fail_lines" | awk -F'\t' '{print "  - " $2 " :: " $3}'
 fi
+if [ -n "$notrun_lines" ]; then
+  echo "Did not run (no test matched, or it was ignored at run time):"
+  echo "$notrun_lines" | awk -F'\t' '{print "  - " $2 " :: " $3}'
+fi
+if [ -n "$unaccounted" ]; then
+  echo "No result reported ($((total - accounted)) of $total):"
+  echo "$unaccounted" | awk -F'\t' '{print "  - " $1 " :: " $2}'
+fi
+if [ "$xargs_status" -ne 0 ]; then
+  echo "!!! xargs exited $xargs_status" >&2
+fi
 
-if [ -n "$timeout_lines" ] || [ -n "$fail_lines" ]; then
+if [ -n "$timeout_lines" ] || [ -n "$fail_lines" ] || [ -n "$notrun_lines" ] ||
+  [ -n "$unaccounted" ] || [ "$xargs_status" -ne 0 ]; then
   exit 1
 fi
