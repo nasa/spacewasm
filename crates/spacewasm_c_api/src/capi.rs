@@ -59,10 +59,7 @@ pub struct SpacewasmMemory {
 
 impl SpacewasmMemory {
     pub fn new(store: *mut SpacewasmStore, module_idx: u32) -> Self {
-        Self {
-            store,
-            module_idx,
-        }
+        Self { store, module_idx }
     }
 }
 /// Opaque storage for one validator control frame.
@@ -1034,7 +1031,7 @@ pub unsafe extern "C" fn spacewasm_memory_from_module(
     unsafe {
         *dest = SpacewasmMemory {
             store: &mut cengine.engine.store as *mut Store as *mut SpacewasmStore,
-            module_idx
+            module_idx,
         }
     };
     spacewasm_status_t::SPACEWASM_OK
@@ -1104,6 +1101,6 @@ pub unsafe extern "C" fn spacewasm_mem_size(
     if cmemory.module_idx as usize >= store.modules().len() {
         return status::SPACEWASM_ERR_NOT_FOUND;
     }
-    
+
     unsafe { host::mem_size(store, ModuleRef(cmemory.module_idx as u8), out_pages) }
 }

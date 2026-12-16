@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use crate::CAllocator;
 use crate::capi::*;
-use crate::host::{spacewasm_hostcall_result_t};
+use crate::host::spacewasm_hostcall_result_t;
 use crate::status::{self, spacewasm_run_status_t, spacewasm_status_t, spacewasm_trap_t};
 use crate::stream::spacewasm_read_result_t;
 use crate::value::{spacewasm_valtype_t, spacewasm_value_payload_t, spacewasm_value_t};

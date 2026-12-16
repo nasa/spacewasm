@@ -108,7 +108,7 @@ impl CHostFunction {
         // may only use it for the duration of this call.
         let mut memory = SpacewasmMemory::new(
             &mut state.store as *mut Store as *mut SpacewasmStore,
-            state.module.0 as u32
+            state.module.0 as u32,
         );
         // SAFETY: `f` is a valid C function pointer supplied at registration.
         let outcome = unsafe {
@@ -140,7 +140,7 @@ impl CHostFunction {
 }
 
 /// Read guest linear memory into a destination buffer. Returns a status code.
-/// 
+///
 /// # Safety
 /// `memory` must be a live memory handle; `src` must be valid for `len` bytes.
 pub unsafe fn mem_read(
