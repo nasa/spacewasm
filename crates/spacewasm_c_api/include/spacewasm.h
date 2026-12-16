@@ -359,11 +359,7 @@ typedef struct spacewasm_t spacewasm_t;
 
 typedef struct spacewasm_host_module_t spacewasm_host_module_t;
 
-/*
- Opaque handle passed to C host callbacks, wrapping a borrowed core
- [`Engine`]. Valid only for the duration of the call.
- */
-typedef struct spacewasm_caller_t spacewasm_caller_t;
+typedef struct spacewasm_memory_t spacewasm_memory_t;
 
 /*
  Allocate `size` bytes aligned to `align`. Return NULL on failure.
@@ -410,10 +406,9 @@ typedef struct spacewasm_value_t {
 } spacewasm_value_t;
 
 /*
- Callback signature for a host function implemented in C. `caller` is an
- opaque handle for `spacewasm_mem_*`; write `out_result` iff returning a value.
+ Callback signature for a host function implemented in C.
  */
-typedef spacewasm_hostcall_result_t (*spacewasm_host_fn_t)(struct spacewasm_caller_t *caller,
+typedef spacewasm_hostcall_result_t (*spacewasm_host_fn_t)(struct spacewasm_memory_t *memory,
                                                            void *userdata,
                                                            const struct spacewasm_value_t *params,
                                                            size_t n_params,
@@ -773,12 +768,22 @@ spacewasm_status_t spacewasm_backtrace(const struct spacewasm_t *engine,
 void spacewasm_destroy(struct spacewasm_t *engine);
 
 /*
+ Place a memory handle into `dest` from the given engine and module index
+
+ # Safety
+ `engine` must be live, `module_idx` should be valid
+ */
+spacewasm_status_t spacewasm_memory_from_module(struct spacewasm_t *engine,
+                                                uint32_t module_idx,
+                                                struct spacewasm_memory_t *dest);
+
+/*
  Read `len` bytes of guest memory at `addr` into `dst`, from a host function.
 
  # Safety
- `caller` must be live; `dst` valid for `len` bytes.
+ `memory` must be live; `dst` valid for `len` bytes.
  */
-spacewasm_status_t spacewasm_mem_read(struct spacewasm_caller_t *caller,
+spacewasm_status_t spacewasm_mem_read(struct spacewasm_memory_t *memory,
                                       uint32_t addr,
                                       uint8_t *dst,
                                       size_t len);
@@ -787,9 +792,9 @@ spacewasm_status_t spacewasm_mem_read(struct spacewasm_caller_t *caller,
  Write `len` bytes from `src` to guest memory at `addr`, from a host function.
 
  # Safety
- `caller` must be live; `src` valid for `len` bytes.
+ `memory` must be live; `src` valid for `len` bytes.
  */
-spacewasm_status_t spacewasm_mem_write(struct spacewasm_caller_t *caller,
+spacewasm_status_t spacewasm_mem_write(struct spacewasm_memory_t *memory,
                                        uint32_t addr,
                                        const uint8_t *src,
                                        size_t len);
@@ -798,9 +803,9 @@ spacewasm_status_t spacewasm_mem_write(struct spacewasm_caller_t *caller,
  Write the guest memory size in pages to `out_pages`, from a host function.
 
  # Safety
- `caller` must be live; `out_pages` valid.
+ `memory` must be live; `out_pages` valid.
  */
-spacewasm_status_t spacewasm_mem_size(struct spacewasm_caller_t *caller, uint32_t *out_pages);
+spacewasm_status_t spacewasm_mem_size(struct spacewasm_memory_t *memory, uint32_t *out_pages);
 
 /*
  Handle a spacewasm Rust panic. This function should not return

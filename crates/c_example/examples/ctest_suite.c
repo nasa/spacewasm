@@ -408,10 +408,10 @@ static int test_streaming_read_error(void) {
 }
 
 /* Host callback: returns param + 1. */
-static spacewasm_hostcall_result_t add_one(spacewasm_caller_t* caller, void* userdata,
+static spacewasm_hostcall_result_t add_one(spacewasm_memory_t* memory, void* userdata,
                                            const spacewasm_value_t* params, size_t n,
                                            spacewasm_value_t* out) {
-    (void)caller;
+    (void)memory;
     (void)userdata;
     if (n != 1) {
         return SPACEWASM_TRAP;
@@ -785,10 +785,10 @@ static int run_add_once(void) {
 
 /* ---- pause/resume host callbacks ----------------------------------------- */
 
-static spacewasm_hostcall_result_t pause_host(spacewasm_caller_t* caller, void* userdata,
+static spacewasm_hostcall_result_t pause_host(spacewasm_memory_t* memory, void* userdata,
                                               const spacewasm_value_t* params, size_t n,
                                               spacewasm_value_t* out) {
-    (void)caller;
+    (void)memory;
     (void)userdata;
     (void)params;
     (void)n;
@@ -796,10 +796,10 @@ static spacewasm_hostcall_result_t pause_host(spacewasm_caller_t* caller, void* 
     return SPACEWASM_PAUSE;
 }
 
-static spacewasm_hostcall_result_t pause_i32_host(spacewasm_caller_t* caller, void* userdata,
+static spacewasm_hostcall_result_t pause_i32_host(spacewasm_memory_t* memory, void* userdata,
                                                   const spacewasm_value_t* params, size_t n,
                                                   spacewasm_value_t* out) {
-    (void)caller;
+    (void)memory;
     (void)userdata;
     (void)params;
     (void)n;
