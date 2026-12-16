@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use crate::CAllocator;
 use crate::capi::*;
-use crate::host::{SpacewasmCaller, spacewasm_hostcall_result_t};
+use crate::host::spacewasm_hostcall_result_t;
 use crate::status::{self, spacewasm_run_status_t, spacewasm_status_t, spacewasm_trap_t};
 use crate::stream::spacewasm_read_result_t;
 use crate::value::{spacewasm_valtype_t, spacewasm_value_payload_t, spacewasm_value_t};
@@ -554,7 +554,7 @@ fn invoke_add(
 
 /// Host implementation of `env.add_one`: returns `param + 1`.
 unsafe extern "C" fn add_one(
-    _caller: *mut SpacewasmCaller,
+    _memory: *mut SpacewasmMemory,
     _userdata: *mut c_void,
     params: *const spacewasm_value_t,
     n: usize,
@@ -2642,7 +2642,7 @@ fn run_out_trap_output_path() {
 /// *while still writing to `out`*, to prove the interpreter honours the "no
 /// value" outcome and does not push the stale `out` onto the Wasm stack.
 unsafe extern "C" fn sink(
-    _caller: *mut SpacewasmCaller,
+    _memory: *mut SpacewasmMemory,
     _userdata: *mut c_void,
     _params: *const spacewasm_value_t,
     n: usize,
@@ -2658,7 +2658,7 @@ unsafe extern "C" fn sink(
 
 /// Host callback that pauses execution without returning a value.
 unsafe extern "C" fn pause_host(
-    _caller: *mut SpacewasmCaller,
+    _memory: *mut SpacewasmMemory,
     _userdata: *mut c_void,
     _params: *const spacewasm_value_t,
     _n: usize,
@@ -2669,7 +2669,7 @@ unsafe extern "C" fn pause_host(
 
 /// Host callback that pauses execution and expects to return an i32.
 unsafe extern "C" fn pause_i32_host(
-    _caller: *mut SpacewasmCaller,
+    _memory: *mut SpacewasmMemory,
     _userdata: *mut c_void,
     _params: *const spacewasm_value_t,
     _n: usize,
@@ -2682,7 +2682,7 @@ unsafe extern "C" fn pause_i32_host(
 /// caller's guest memory, then returns `param + 1` so the `HOST_WASM` guest flow
 /// still produces its expected result.
 unsafe extern "C" fn mem_probe(
-    caller: *mut SpacewasmCaller,
+    memory: *mut SpacewasmMemory,
     _userdata: *mut c_void,
     params: *const spacewasm_value_t,
     n: usize,
@@ -2695,7 +2695,7 @@ unsafe extern "C" fn mem_probe(
     // Memory size is at least one page.
     let mut pages = 0u32;
     assert_eq!(
-        unsafe { spacewasm_mem_size(caller, &mut pages) },
+        unsafe { spacewasm_mem_size(memory, &mut pages) },
         status::SPACEWASM_OK
     );
     assert!(pages >= 1, "guest has memory");
@@ -2703,12 +2703,12 @@ unsafe extern "C" fn mem_probe(
     // Write four bytes high in the page, then read them back.
     let src = [0xDEu8, 0xAD, 0xBE, 0xEF];
     assert_eq!(
-        unsafe { spacewasm_mem_write(caller, 1024, src.as_ptr(), src.len()) },
+        unsafe { spacewasm_mem_write(memory, 1024, src.as_ptr(), src.len()) },
         status::SPACEWASM_OK
     );
     let mut dst = [0u8; 4];
     assert_eq!(
-        unsafe { spacewasm_mem_read(caller, 1024, dst.as_mut_ptr(), dst.len()) },
+        unsafe { spacewasm_mem_read(memory, 1024, dst.as_mut_ptr(), dst.len()) },
         status::SPACEWASM_OK
     );
     assert_eq!(src, dst, "write/read round trip");
@@ -2716,22 +2716,22 @@ unsafe extern "C" fn mem_probe(
     // Reading past the end of memory is an out-of-bounds error, not a crash.
     let past_end = pages as usize * 65536;
     assert_ne!(
-        unsafe { spacewasm_mem_read(caller, past_end as u32, dst.as_mut_ptr(), 4) },
+        unsafe { spacewasm_mem_read(memory, past_end as u32, dst.as_mut_ptr(), 4) },
         status::SPACEWASM_OK,
         "out-of-bounds read must fail"
     );
 
-    // NULL caller and NULL buffers are rejected with NULL_ARG.
+    // NULL memory and NULL buffers are rejected with NULL_ARG.
     assert_eq!(
         unsafe { spacewasm_mem_size(core::ptr::null_mut(), &mut pages) },
         status::SPACEWASM_ERR_NULL_ARG
     );
     assert_eq!(
-        unsafe { spacewasm_mem_write(caller, 0, core::ptr::null(), 4) },
+        unsafe { spacewasm_mem_write(memory, 0, core::ptr::null(), 4) },
         status::SPACEWASM_ERR_NULL_ARG
     );
     assert_eq!(
-        unsafe { spacewasm_mem_read(caller, 0, core::ptr::null_mut(), 4) },
+        unsafe { spacewasm_mem_read(memory, 0, core::ptr::null_mut(), 4) },
         status::SPACEWASM_ERR_NULL_ARG
     );
 
@@ -2743,7 +2743,7 @@ unsafe extern "C" fn mem_probe(
 /// Host implementation of `env.probe`: pauses, so the embedder can read the
 /// backtrace of the call that reached it.
 unsafe extern "C" fn backtrace_probe(
-    _caller: *mut SpacewasmCaller,
+    _memory: *mut SpacewasmMemory,
     _userdata: *mut c_void,
     _params: *const spacewasm_value_t,
     _n: usize,
