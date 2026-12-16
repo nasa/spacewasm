@@ -52,6 +52,7 @@ impl From<spacewasm_compiler_options_t> for CompilerOptions {
     }
 }
 
+#[repr(C)]
 pub struct SpacewasmMemory {
     store: *mut SpacewasmStore,
     module_idx: u32,

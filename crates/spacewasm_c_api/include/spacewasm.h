@@ -359,7 +359,11 @@ typedef struct spacewasm_t spacewasm_t;
 
 typedef struct spacewasm_host_module_t spacewasm_host_module_t;
 
-typedef struct spacewasm_memory_t spacewasm_memory_t;
+/*
+ Opaque handle passed to C host callbacks, wrapping a borrowed core
+ [`Engine`]. Valid only for the duration of the call.
+ */
+typedef struct spacewasm_store_t spacewasm_store_t;
 
 /*
  Allocate `size` bytes aligned to `align`. Return NULL on failure.
@@ -386,6 +390,11 @@ typedef struct spacewasm_host_t {
     size_t capacity;
     size_t len;
 } spacewasm_host_t;
+
+typedef struct spacewasm_memory_t {
+    struct spacewasm_store_t *store;
+    uint32_t module_idx;
+} spacewasm_memory_t;
 
 /*
  FFI-safe union of the four WebAssembly 1.0 value payloads.
