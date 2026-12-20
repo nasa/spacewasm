@@ -33,7 +33,7 @@ impl Stack {
 
         #[cfg(feature = "strict-assertions")]
         assert!(
-            addr + word_n <= self.size,
+            word_n <= self.size && addr <= self.size - word_n,
             "addr={} word_n={} size={}",
             addr,
             word_n,

@@ -1552,4 +1552,183 @@ mod tests {
             }
         });
     }
+
+    /// `(module
+    ///    (import "env" "probe" (func $probe))
+    ///    (func (export "main") (param i32) (result i32)
+    ///      (call $probe)
+    ///      (local.get 0))
+    ///    (func (export "other") (param i32) (result i32)
+    ///      (i32.add (local.get 0) (i32.const 10))))`
+    #[rustfmt::skip]
+    const HOST_RESET_WASM: &[u8] = &[
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+        0x01, 0x09, 0x02, 0x60, 0x00, 0x00, 0x60, 0x01, 0x7f, 0x01, 0x7f,
+        0x02, 0x0d, 0x01, 0x03, 0x65, 0x6e, 0x76, 0x05, 0x70, 0x72, 0x6f, 0x62, 0x65, 0x00, 0x00,
+        0x03, 0x03, 0x02, 0x01, 0x01,
+        0x07, 0x10, 0x02, 0x04, 0x6d, 0x61, 0x69, 0x6e, 0x00, 0x01, 0x05, 0x6f, 0x74, 0x68, 0x65, 0x72, 0x00, 0x02,
+        0x0a, 0x10, 0x02,
+            0x06, 0x00, 0x10, 0x00, 0x20, 0x00, 0x0b,
+            0x07, 0x00, 0x20, 0x00, 0x41, 0x0a, 0x6a, 0x0b,
+    ];
+
+    /// `(module
+    ///    (import "env" "probe" (func $probe (result i32)))
+    ///    (func (export "main") (result i32)
+    ///      (call $probe)))`
+    #[rustfmt::skip]
+    const HOST_RESET_I32_WASM: &[u8] = &[
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+        0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7f,
+        0x02, 0x0d, 0x01, 0x03, 0x65, 0x6e, 0x76, 0x05, 0x70, 0x72, 0x6f, 0x62, 0x65, 0x00, 0x00,
+        0x03, 0x02, 0x01, 0x00,
+        0x07, 0x08, 0x01, 0x04, 0x6d, 0x61, 0x69, 0x6e, 0x00, 0x01,
+        0x0a, 0x06, 0x01, 0x04, 0x00, 0x10, 0x00, 0x0b,
+    ];
+
+    fn load_host_reset_engine(wasm: &'static [u8], probe: HostFunction) -> (Engine, CodeBuilder) {
+        let host = HostModule {
+            name: "env".into(),
+            globals: crate::vec![],
+            functions: crate::vec![probe],
+            memory: crate::vec![],
+            table: crate::vec![],
+        };
+        let mut engine = Engine::new(64, 1, crate::vec![host]).unwrap();
+        let mut code = CodeBuilder::new(CompilerOptions {
+            allow_memory_grow: false,
+            max_backpatch_iterations: None,
+            max_code_pages: 16,
+            #[cfg(feature = "ir-map")]
+            pc_ir_callback: None,
+        })
+        .unwrap();
+        let mut cf = [ControlFrame::EMPTY; 16];
+        let mut op = [OperandType::EMPTY; 64];
+        let module = Module::new(
+            "m",
+            &mut SliceStream(wasm, false),
+            &mut engine.store,
+            &mut code,
+            &mut DecoderStack::new(&mut cf, &mut op),
+            crate::Rc::new(TestAllocator)
+                .unwrap()
+                .into_wasm_memory_allocator(),
+        )
+        .unwrap();
+        engine.push_module(module).unwrap();
+        (engine, code)
+    }
+
+    /// Calling `Engine::reset()` from inside a host callback abandons the
+    /// active call cleanly instead of resuming the abandoned IR with `sp = 0`
+    /// and `fp = 0` (which previously caused OOB stack pointer arithmetic).
+    #[test]
+    fn test_host_reset_during_run_abandons_call_safely() {
+        let probe = HostFunction::new("probe", "".into(), "".into(), |engine, _| {
+            engine.reset();
+            ControlFlow::Continue(None)
+        });
+        let (mut engine, code) = load_host_reset_engine(HOST_RESET_WASM, probe);
+        engine
+            .invoke(
+                WasmRef {
+                    module: ModuleRef(0),
+                    index: 0,
+                },
+                &[Value::I32(42)],
+            )
+            .unwrap();
+
+        assert_eq!(run_all(&mut engine, &code), InterpreterResult::Finished);
+        assert!(engine.is_idle());
+        assert_eq!(engine.sp, 0);
+        assert_eq!(engine.fp, 0);
+        assert!(engine.result.is_none());
+    }
+
+    /// A non-void host function that calls `Engine::reset()` and returns a
+    /// value must not write that return value onto the reset stack.
+    #[test]
+    fn test_host_reset_with_return_value_does_not_corrupt_stack() {
+        let probe = HostFunction::new("probe", "".into(), "i".into(), |engine, _| {
+            engine.reset();
+            ControlFlow::Continue(Some(Value::I32(99)))
+        });
+        let (mut engine, code) = load_host_reset_engine(HOST_RESET_I32_WASM, probe);
+        engine
+            .invoke(
+                WasmRef {
+                    module: ModuleRef(0),
+                    index: 0,
+                },
+                &[],
+            )
+            .unwrap();
+
+        assert_eq!(run_all(&mut engine, &code), InterpreterResult::Finished);
+        assert!(engine.is_idle());
+        assert_eq!(engine.sp, 0);
+        assert!(engine.result.is_none());
+    }
+
+    /// A host callback that calls `Engine::reset()` followed by `Engine::invoke()`
+    /// transfers execution to the replacement call without clobbering its PC.
+    #[test]
+    fn test_host_reset_and_reinvoke_executes_replacement_call() {
+        let probe = HostFunction::new("probe", "".into(), "".into(), |engine, _| {
+            engine.reset();
+            engine
+                .invoke(
+                    WasmRef {
+                        module: ModuleRef(0),
+                        index: 1,
+                    },
+                    &[Value::I32(7)],
+                )
+                .unwrap();
+            ControlFlow::Continue(None)
+        });
+        let (mut engine, code) = load_host_reset_engine(HOST_RESET_WASM, probe);
+        engine
+            .invoke(
+                WasmRef {
+                    module: ModuleRef(0),
+                    index: 0,
+                },
+                &[Value::I32(42)],
+            )
+            .unwrap();
+
+        assert_eq!(run_all(&mut engine, &code), InterpreterResult::Finished);
+        assert!(engine.is_idle());
+        assert_eq!(engine.result.unwrap().read_i32(), 17);
+    }
+
+    /// A host callback that resets the engine and returns `Trap` reports the
+    /// trap cleanly without recording the abandoned PC as a stale backtrace.
+    #[test]
+    fn test_host_reset_and_trap_clears_stale_backtrace() {
+        let probe = HostFunction::new("probe", "".into(), "".into(), |engine, _| {
+            engine.reset();
+            ControlFlow::Break(HostFunctionBreak::Trap)
+        });
+        let (mut engine, code) = load_host_reset_engine(HOST_RESET_WASM, probe);
+        engine
+            .invoke(
+                WasmRef {
+                    module: ModuleRef(0),
+                    index: 0,
+                },
+                &[Value::I32(42)],
+            )
+            .unwrap();
+
+        assert_eq!(
+            run_all(&mut engine, &code),
+            InterpreterResult::Trap(crate::TrapReason::Host)
+        );
+        assert!(engine.is_idle());
+        assert!(engine.backtrace().is_none());
+    }
 }

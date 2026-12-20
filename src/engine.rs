@@ -46,6 +46,12 @@ pub struct Engine {
     /// trap reset zeroes [`Engine::fp`]. Only meaningful while `trap_pc` is
     /// `Some`.
     pub(crate) trap_fp: u32,
+
+    /// Monotonic call-lifecycle epoch incremented by [`Engine::reset`] and
+    /// [`Engine::invoke`]. Checked on return from host callbacks so abandoning
+    /// or replacing a call from inside a host function never writes a stale
+    /// return value or restores an abandoned program counter.
+    pub(crate) call_epoch: u64,
 }
 
 /// A host call that paused the engine, waiting on [`Engine::resume`].

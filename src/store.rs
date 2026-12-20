@@ -153,6 +153,7 @@ impl Engine {
             host_pause: None,
             trap_pc: None,
             trap_fp: 0,
+            call_epoch: 0,
         })
     }
 
@@ -171,6 +172,7 @@ impl Engine {
         self.host_pause = None;
         self.trap_pc = None;
         self.trap_fp = 0;
+        self.call_epoch = self.call_epoch.wrapping_add(1);
         self.clear_memory();
         self.clear_table();
     }
