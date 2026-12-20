@@ -178,6 +178,7 @@ impl Engine {
         self.result = None;
         self.trap_pc = None;
         self.trap_fp = 0;
+        self.call_epoch = self.call_epoch.wrapping_add(1);
 
         Ok(())
     }
@@ -366,6 +367,7 @@ impl<T: IrVisitor<State = Engine, Error = InterpreterBreak>> InterpreterRunner f
         for _ in 0..n_instructions {
             let instruction_pc = state.pc;
             let mut pc = instruction_pc;
+            let epoch = state.call_epoch;
 
             // If PC is SENTINEL, we're not executing anything
             if pc == JumpTarget::SENTINEL {
@@ -373,6 +375,30 @@ impl<T: IrVisitor<State = Engine, Error = InterpreterBreak>> InterpreterRunner f
             }
 
             let i_res = IrReader::visit_instruction(code, state, &mut pc, self);
+            if state.call_epoch != epoch {
+                // A host callback abandoned or replaced this call via `reset()`
+                // (and optionally `invoke()`). Do not overwrite `state.pc` with
+                // the abandoned instruction's stale `pc` or record stale trap/pause
+                // coordinates.
+                if let Err(InterpreterBreak::Trap(trap_reason)) = i_res {
+                    state.trap_pc = None;
+                    state.trap_fp = 0;
+                    state.sp = 0;
+                    state.pc = JumpTarget::SENTINEL;
+                    state.fp = 0;
+                    state.jumped = false;
+                    state.clear_memory();
+                    state.clear_table();
+                    return InterpreterResult::Trap(trap_reason);
+                }
+                if state.is_paused() {
+                    return InterpreterResult::Pause;
+                }
+                if state.is_idle() {
+                    return InterpreterResult::Finished;
+                }
+                continue;
+            }
             if state.jumped {
                 // We jumped, leave the PC
                 state.jumped = false;
@@ -1565,7 +1591,20 @@ impl IrVisitor for Interpreter {
             }
         }
 
+        let epoch = state.call_epoch;
         let r = state.call_host_fn(module, x, &sv);
+        if state.call_epoch != epoch {
+            // The host callback abandoned this call (e.g. via `Engine::reset`,
+            // optionally followed by `Engine::invoke`). Never push a return
+            // value onto the reset/new stack or record a pause for the
+            // abandoned call.
+            return match r {
+                ControlFlow::Break(HostFunctionBreak::Trap) => {
+                    Err(InterpreterBreak::Trap(TrapReason::Host))
+                }
+                _ => Ok(()),
+            };
+        }
         let f = &state.store.host_modules_mut()[module.0 as usize].functions[x as usize];
         match r {
             ControlFlow::Continue(v) => {
