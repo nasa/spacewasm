@@ -2988,7 +2988,11 @@ fn host_memory_accessors() {
         unsafe { spacewasm_mem_read(memory, 0, dst1.as_mut_ptr(), dst1.len()) },
         status::SPACEWASM_OK
     );
-    assert_eq!(42i32.to_le_bytes(), dst1, "read i32 written by wasm func from memory");
+    assert_eq!(
+        42i32.to_le_bytes(),
+        dst1,
+        "read i32 written by wasm func from memory"
+    );
     // Write four bytes high in the page, then read them back.
     let src = [0xDEu8, 0xAD, 0xBE, 0xEF];
     assert_eq!(
