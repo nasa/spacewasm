@@ -36,7 +36,7 @@ pub use capi::{
 pub use global_alloc::{
     spacewasm_global_alloc_fn_t, spacewasm_global_dealloc_fn_t, spacewasm_set_global_allocator,
 };
-pub use host::{SpacewasmStore, spacewasm_host_fn_t, spacewasm_hostcall_result_t};
+pub use host::{spacewasm_host_fn_t, spacewasm_hostcall_result_t};
 pub use status::{spacewasm_run_status_t, spacewasm_status_t, spacewasm_trap_t};
 pub use stream::{spacewasm_read_fn_t, spacewasm_read_result_t};
 pub use value::{spacewasm_valtype_t, spacewasm_value_t};

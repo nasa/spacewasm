@@ -11,24 +11,6 @@ use crate::{capi::SpacewasmMemory, value::spacewasm_value_t};
 /// arities trap.
 const MAX_HOST_PARAMS: usize = 32;
 
-/// Opaque handle passed to C host callbacks, wrapping a borrowed core
-/// [`Engine`]. Valid only for the duration of the call.
-pub struct SpacewasmStore;
-
-impl SpacewasmStore {
-    /// Re-derive the borrowed store from an opaque store pointer.
-    ///
-    /// # Safety
-    /// `ptr` must be a store pointer from the trampoline for an in-progress call.
-    pub(crate) unsafe fn store<'a>(ptr: *const SpacewasmStore) -> Option<&'a Store> {
-        if ptr.is_null() {
-            None
-        } else {
-            Some(unsafe { &*(ptr as *const Store) })
-        }
-    }
-}
-
 /// Callback signature for a host function implemented in C.
 pub type spacewasm_host_fn_t = Option<
     unsafe extern "C" fn(
@@ -106,10 +88,8 @@ impl CHostFunction {
 
         // Expose the borrowed store as an opaque pointer. The callback
         // may only use it for the duration of this call.
-        let mut memory = SpacewasmMemory::new(
-            &mut state.store as *mut Store as *mut SpacewasmStore,
-            state.module.0 as u32,
-        );
+        let mut memory =
+            SpacewasmMemory::new(&mut state.store as *mut Store, state.module.0 as u32);
         // SAFETY: `f` is a valid C function pointer supplied at registration.
         let outcome = unsafe {
             (self.f)(

@@ -9,7 +9,6 @@ use spacewasm::{
     Store, ValType, Value, Vec, WasmRef,
 };
 
-use crate::SpacewasmStore;
 use crate::alloc::CAllocator;
 use crate::alloc::{self, spacewasm_alloc_fn_t, spacewasm_dealloc_fn_t, spacewasm_realloc_fn_t};
 use crate::host;
@@ -52,14 +51,14 @@ impl From<spacewasm_compiler_options_t> for CompilerOptions {
     }
 }
 
-#[repr(C)]
+/// An opaque handle to linear guest memory of a module, for use in memory operations.
 pub struct SpacewasmMemory {
-    store: *mut SpacewasmStore,
+    store: *mut Store,
     module_idx: u32,
 }
 
 impl SpacewasmMemory {
-    pub fn new(store: *mut SpacewasmStore, module_idx: u32) -> Self {
+    pub fn new(store: *mut Store, module_idx: u32) -> Self {
         Self { store, module_idx }
     }
 }
@@ -457,6 +456,18 @@ pub unsafe extern "C" fn spacewasm_host_destroy(host: *mut spacewasm_host_t) {
     // `HostModule`) is freed.
     let modules: Vec<HostModule> = unsafe { host.read() }.into();
     drop(modules);
+}
+
+/// Destroy a memory handle. No-op on null.
+///
+/// # Safety
+/// `memory` must be null or a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn spacewasm_memory_destroy(memory: *mut SpacewasmMemory) {
+    if memory.is_null() {
+        return;
+    }
+    let _ = unsafe { spacewasm::Box::from_raw(spacewasm::GlobalAllocator, memory) };
 }
 
 /// Find the module named `name`.
@@ -1012,7 +1023,7 @@ pub unsafe extern "C" fn spacewasm_destroy(engine: *mut CEngine) {
     let _ = unsafe { spacewasm::Box::from_raw(spacewasm::GlobalAllocator, engine) };
 }
 
-/// Place a memory handle into `dest` from the given engine and module index
+/// Place a memory handle into `out_memory` from the given engine and module index
 ///
 /// # Safety
 /// `engine` must be live, `module_idx` should be valid
@@ -1020,7 +1031,7 @@ pub unsafe extern "C" fn spacewasm_destroy(engine: *mut CEngine) {
 pub unsafe extern "C" fn spacewasm_memory_from_module(
     engine: *mut CEngine,
     module_idx: u32,
-    dest: *mut SpacewasmMemory,
+    out_memory: *mut *mut SpacewasmMemory,
 ) -> spacewasm_status_t {
     let Some(cengine) = (unsafe { engine.as_mut() }) else {
         return status::SPACEWASM_ERR_NULL_ARG;
@@ -1028,13 +1039,19 @@ pub unsafe extern "C" fn spacewasm_memory_from_module(
     if module_idx as usize >= cengine.engine.store.modules().len() {
         return status::SPACEWASM_ERR_NOT_FOUND;
     }
+    if out_memory.is_null() {
+        return status::SPACEWASM_ERR_NULL_ARG;
+    }
 
-    unsafe {
-        *dest = SpacewasmMemory {
-            store: &mut cengine.engine.store as *mut Store as *mut SpacewasmStore,
+    let boxed = check!(
+        spacewasm::Box::new(SpacewasmMemory {
+            store: &mut cengine.engine.store as *mut Store,
             module_idx,
-        }
-    };
+        })
+        .map_err(status::alloc_status)
+    );
+
+    unsafe { *out_memory = spacewasm::Box::leak(boxed) as *mut SpacewasmMemory };
     spacewasm_status_t::SPACEWASM_OK
 }
 
@@ -1052,7 +1069,7 @@ pub unsafe extern "C" fn spacewasm_mem_read(
     let Some(cmemory) = (unsafe { memory.as_ref() }) else {
         return status::SPACEWASM_ERR_NULL_ARG;
     };
-    let Some(store) = (unsafe { SpacewasmStore::store(cmemory.store) }) else {
+    let Some(store) = (unsafe { cmemory.store.as_ref() }) else {
         return status::SPACEWASM_ERR_NULL_ARG;
     };
     if cmemory.module_idx as usize >= store.modules().len() {
@@ -1075,7 +1092,7 @@ pub unsafe extern "C" fn spacewasm_mem_write(
     let Some(cmemory) = (unsafe { memory.as_ref() }) else {
         return status::SPACEWASM_ERR_NULL_ARG;
     };
-    let Some(store) = (unsafe { SpacewasmStore::store(cmemory.store) }) else {
+    let Some(store) = (unsafe { cmemory.store.as_ref() }) else {
         return status::SPACEWASM_ERR_NULL_ARG;
     };
     if cmemory.module_idx as usize >= store.modules().len() {
@@ -1096,7 +1113,7 @@ pub unsafe extern "C" fn spacewasm_mem_size(
     let Some(cmemory) = (unsafe { memory.as_ref() }) else {
         return status::SPACEWASM_ERR_NULL_ARG;
     };
-    let Some(store) = (unsafe { SpacewasmStore::store(cmemory.store) }) else {
+    let Some(store) = (unsafe { cmemory.store.as_ref() }) else {
         return status::SPACEWASM_ERR_NULL_ARG;
     };
     if cmemory.module_idx as usize >= store.modules().len() {

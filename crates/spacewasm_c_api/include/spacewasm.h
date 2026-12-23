@@ -360,10 +360,9 @@ typedef struct spacewasm_t spacewasm_t;
 typedef struct spacewasm_host_module_t spacewasm_host_module_t;
 
 /*
- Opaque handle passed to C host callbacks, wrapping a borrowed core
- [`Engine`]. Valid only for the duration of the call.
+ An opaque handle to linear guest memory of a module, for use in memory operations.
  */
-typedef struct spacewasm_store_t spacewasm_store_t;
+typedef struct spacewasm_memory_t spacewasm_memory_t;
 
 /*
  Allocate `size` bytes aligned to `align`. Return NULL on failure.
@@ -390,11 +389,6 @@ typedef struct spacewasm_host_t {
     size_t capacity;
     size_t len;
 } spacewasm_host_t;
-
-typedef struct spacewasm_memory_t {
-    struct spacewasm_store_t *store;
-    uint32_t module_idx;
-} spacewasm_memory_t;
 
 /*
  FFI-safe union of the four WebAssembly 1.0 value payloads.
@@ -600,6 +594,14 @@ spacewasm_status_t spacewasm_new(struct spacewasm_host_t *host,
 void spacewasm_host_destroy(struct spacewasm_host_t *host);
 
 /*
+ Destroy a memory handle. No-op on null.
+
+ # Safety
+ `memory` must be null or a live handle.
+ */
+void spacewasm_memory_destroy(struct spacewasm_memory_t *memory);
+
+/*
  Find the module named `name`.
 
  # Safety
@@ -777,14 +779,14 @@ spacewasm_status_t spacewasm_backtrace(const struct spacewasm_t *engine,
 void spacewasm_destroy(struct spacewasm_t *engine);
 
 /*
- Place a memory handle into `dest` from the given engine and module index
+ Place a memory handle into `out_memory` from the given engine and module index
 
  # Safety
  `engine` must be live, `module_idx` should be valid
  */
 spacewasm_status_t spacewasm_memory_from_module(struct spacewasm_t *engine,
                                                 uint32_t module_idx,
-                                                struct spacewasm_memory_t *dest);
+                                                struct spacewasm_memory_t **out_memory);
 
 /*
  Read `len` bytes of guest memory at `addr` into `dst`, from a host function.

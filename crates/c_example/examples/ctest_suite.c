@@ -82,18 +82,26 @@ static const uint8_t ADD_WASM[] = {0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x0
 
 /* (module
  *   (import "env" "add_one" (func $add_one (param i32) (result i32)))
+ *   (import "env" "add_one_mem" (func $add_one_mem (param i32)))
  *   (memory (export "memory") 1)
  *   (func $run (export "run") (param i32) (result i32) (local $r i32)
  *     local.get 0 call $add_one local.set $r
  *     i32.const 0 local.get $r i32.store
- *     local.get $r)) */
+ *     local.get $r)
+ *   (func $run_mem (export "run_mem") (result i32)
+ *     i32.const 0 call $add_one_mem
+ *     i32.const 0 i32.load)) */
 static const uint8_t HOST_WASM[] = {
-    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x06, 0x01, 0x60, 0x01, 0x7f,
-    0x01, 0x7f, 0x02, 0x0f, 0x01, 0x03, 0x65, 0x6e, 0x76, 0x07, 0x61, 0x64, 0x64, 0x5f,
-    0x6f, 0x6e, 0x65, 0x00, 0x00, 0x03, 0x02, 0x01, 0x00, 0x05, 0x03, 0x01, 0x00, 0x01,
-    0x07, 0x10, 0x02, 0x06, 0x6d, 0x65, 0x6d, 0x6f, 0x72, 0x79, 0x02, 0x00, 0x03, 0x72,
-    0x75, 0x6e, 0x00, 0x01, 0x0a, 0x15, 0x01, 0x13, 0x01, 0x01, 0x7f, 0x20, 0x00, 0x10,
-    0x00, 0x21, 0x01, 0x41, 0x00, 0x20, 0x01, 0x36, 0x02, 0x00, 0x20, 0x01, 0x0b};
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x0e, 0x03, 0x60, 0x01, 0x7f,
+    0x01, 0x7f, 0x60, 0x01, 0x7f, 0x00, 0x60, 0x00, 0x01, 0x7f, 0x02, 0x21, 0x02, 0x03,
+    0x65, 0x6e, 0x76, 0x07, 0x61, 0x64, 0x64, 0x5f, 0x6f, 0x6e, 0x65, 0x00, 0x00, 0x03,
+    0x65, 0x6e, 0x76, 0x0b, 0x61, 0x64, 0x64, 0x5f, 0x6f, 0x6e, 0x65, 0x5f, 0x6d, 0x65,
+    0x6d, 0x00, 0x01, 0x03, 0x03, 0x02, 0x00, 0x02, 0x05, 0x03, 0x01, 0x00, 0x01, 0x07,
+    0x1a, 0x03, 0x06, 0x6d, 0x65, 0x6d, 0x6f, 0x72, 0x79, 0x02, 0x00, 0x03, 0x72, 0x75,
+    0x6e, 0x00, 0x02, 0x07, 0x72, 0x75, 0x6e, 0x5f, 0x6d, 0x65, 0x6d, 0x00, 0x03, 0x0a,
+    0x21, 0x02, 0x13, 0x01, 0x01, 0x7f, 0x20, 0x00, 0x10, 0x00, 0x21, 0x01, 0x41, 0x00,
+    0x20, 0x01, 0x36, 0x02, 0x00, 0x20, 0x01, 0x0b, 0x0b, 0x00, 0x41, 0x00, 0x10, 0x01,
+    0x41, 0x00, 0x28, 0x02, 0x00, 0x0b};
 
 /* (module (import "env" "pause") (func (export "test_pause") (result i32)
  *   (call 0) (i32.const 42))) */
@@ -280,6 +288,22 @@ static spacewasm_run_status_t run_to_completion(spacewasm_t* store, spacewasm_tr
     return rs;
 }
 
+static int32_t load_i32_from_u8_array(uint8_t src[4]) {
+    uint32_t val = ((uint32_t)src[0])       |
+                   ((uint32_t)src[1] << 8)  |
+                   ((uint32_t)src[2] << 16) |
+                   ((uint32_t)src[3] << 24);
+    return (int32_t)val;
+}
+
+static void store_i32_to_u8_array(int32_t val, uint8_t dst[4]) {
+    uint32_t uval = (uint32_t)val;
+    dst[0] = (uint8_t)(uval & 0xff);
+    dst[1] = (uint8_t)((uval >> 8) & 0xff);
+    dst[2] = (uint8_t)((uval >> 16) & 0xff);
+    dst[3] = (uint8_t)((uval >> 24) & 0xff);
+}
+
 /* ---- test cases ---------------------------------------------------------- */
 
 static int test_add_module_invoke(void) {
@@ -420,15 +444,34 @@ static spacewasm_hostcall_result_t add_one(spacewasm_memory_t* memory, void* use
     return SPACEWASM_CONTINUE_SOME;
 }
 
+/* Host callback: adds 1 to the i32 value at param location. */
+static spacewasm_hostcall_result_t add_one_mem(spacewasm_memory_t* memory, void* userdata,
+                                               const spacewasm_value_t* params, size_t n,
+                                               spacewasm_value_t* out) {
+    (void)userdata;
+    if (n != 1) {
+        return SPACEWASM_TRAP;
+    }
+    uint8_t memory_contents[] = {0, 0, 0, 0};
+    spacewasm_mem_read(memory, params[0].u.i32_, (uint8_t*)&memory_contents, 4);
+    store_i32_to_u8_array(load_i32_from_u8_array(memory_contents) + 1, memory_contents);
+    spacewasm_mem_write(memory, params[0].u.i32_, (uint8_t*)&memory_contents, 4);
+    return SPACEWASM_CONTINUE_NONE;
+}
+
 static int test_host_function_and_memory(void) {
     spacewasm_host_t host;
     CHECK(spacewasm_host_new(1, &host) == SPACEWASM_OK, "host_new");
 
     uint32_t hmod = 0;
-    CHECK(spacewasm_add_host_module(&host, "env", 1, 0, &hmod) == SPACEWASM_OK, "add_host_module");
+    CHECK(spacewasm_add_host_module(&host, "env", 2, 0, &hmod) == SPACEWASM_OK, "add_host_module");
     CHECK(spacewasm_add_host_function(&host, hmod, "add_one", "i", "i", add_one, NULL) ==
               SPACEWASM_OK,
-          "add_host_function");
+          "add_one_host_function");
+
+    CHECK(spacewasm_add_host_function(&host, hmod, "add_one_mem", "i", "", add_one_mem, NULL) ==
+            SPACEWASM_OK,
+        "add_one_mem_host_function");
 
     spacewasm_t* store = NULL;
     CHECK(spacewasm_new(&host, 1024, 1, opts(256), &store) == SPACEWASM_OK, "store_new");
@@ -444,13 +487,34 @@ static int test_host_function_and_memory(void) {
     uint32_t idx = 0;
     CHECK(spacewasm_find_export_func(store, 0, "run", &idx) == SPACEWASM_OK, "find run");
     spacewasm_value_t params[1] = {i32_val(41)};
-    CHECK(spacewasm_invoke(store, 0, idx, params, 1) == SPACEWASM_OK, "invoke");
+    CHECK(spacewasm_invoke(store, 0, idx, params, 1) == SPACEWASM_OK, "invoke run");
     spacewasm_trap_t trap = SPACEWASM_TRAP_NONE;
     CHECK(run_to_completion(store, &trap) == SPACEWASM_RUN_FINISHED, "run (trap=%d)", (int)trap);
     spacewasm_value_t out = i32_val(0);
-    CHECK(spacewasm_get_result(store, SPACEWASM_I32, &out) == SPACEWASM_OK, "result");
+    CHECK(spacewasm_get_result(store, SPACEWASM_I32, &out) == SPACEWASM_OK, "run result");
     CHECK(out.u.i32_ == 42, "add_one(41)=%d", out.u.i32_);
 
+    spacewasm_memory_t* memory = NULL;
+    uint8_t memory_contents[] = {0, 0, 0, 0};
+
+    CHECK(spacewasm_memory_from_module(NULL, 0, &memory) == SPACEWASM_ERR_NULL_ARG, "memory_from_module null engine");
+    CHECK(spacewasm_memory_from_module(store, 0, &memory) == SPACEWASM_OK, "memory_from_module");
+
+    CHECK(spacewasm_mem_read(NULL, 0, (uint8_t*)&memory_contents, 4) == SPACEWASM_ERR_NULL_ARG, "mem_read null memory");
+    CHECK(spacewasm_mem_read(memory, 0, (uint8_t*)&memory_contents, 4) == SPACEWASM_OK, "mem_read(0)");
+    CHECK(load_i32_from_u8_array(memory_contents) == 42, "mem_read(0) == 42");
+
+    store_i32_to_u8_array(18, memory_contents);
+    CHECK(spacewasm_mem_write(memory, 0, (uint8_t*)&memory_contents, 4) == SPACEWASM_OK, "mem_write(0)");
+    
+    CHECK(spacewasm_find_export_func(store, 0, "run_mem", &idx) == SPACEWASM_OK, "find run_mem");
+    CHECK(spacewasm_invoke(store, 0, idx, params, 0) == SPACEWASM_OK, "invoke run_mem");
+    CHECK(run_to_completion(store, &trap) == SPACEWASM_RUN_FINISHED, "run_mem (trap=%d)", (int)trap);
+    out = i32_val(0);
+    CHECK(spacewasm_get_result(store, SPACEWASM_I32, &out) == SPACEWASM_OK, "run_mem result");
+    CHECK(out.u.i32_ == 19, "add_one_mem(18)=%d", out.u.i32_);
+    spacewasm_memory_destroy(memory);
+    
     spacewasm_destroy(store);
     spacewasm_allocator_destroy(alloc);
     return 0;
@@ -460,7 +524,8 @@ static int test_globals(void) {
     spacewasm_host_t host;
     CHECK(spacewasm_host_new(0, &host) == SPACEWASM_OK, "host_new");
     spacewasm_t* store = NULL;
-    CHECK(spacewasm_new(&host, 1024, 1, opts(256), &store) == SPACEWASM_OK, "store_new");
+    spacewasm_status_t i = spacewasm_new(&host, 1024, 1, opts(256), &store);
+    CHECK(i == SPACEWASM_OK, "store_new, %u", i);
 
     spacewasm_allocator_t* alloc =
         spacewasm_allocator_new(mem_alloc, mem_realloc, mem_dealloc, NULL);
