@@ -498,6 +498,7 @@ static int test_host_function_and_memory(void) {
     uint8_t memory_contents[] = {0, 0, 0, 0};
 
     CHECK(spacewasm_memory_from_module(NULL, 0, &memory) == SPACEWASM_ERR_NULL_ARG, "memory_from_module null engine");
+    CHECK(spacewasm_memory_from_module(store, 9, &memory) == SPACEWASM_ERR_NOT_FOUND, "memory_from_module bad index");
     CHECK(spacewasm_memory_from_module(store, 0, &memory) == SPACEWASM_OK, "memory_from_module");
 
     CHECK(spacewasm_mem_read(NULL, 0, (uint8_t*)&memory_contents, 4) == SPACEWASM_ERR_NULL_ARG, "mem_read null memory");

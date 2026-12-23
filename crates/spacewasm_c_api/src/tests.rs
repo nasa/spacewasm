@@ -2958,7 +2958,52 @@ fn host_memory_accessors() {
     );
     assert_eq!(unsafe { out.u.i32_ }, 42);
 
+    let mut memory: *mut SpacewasmMemory = core::ptr::null_mut();
+    assert_eq!(
+        unsafe { spacewasm_memory_from_module(core::ptr::null_mut(), idx, &mut memory) },
+        status::SPACEWASM_ERR_NULL_ARG
+    );
+    assert_eq!(
+        unsafe { spacewasm_memory_from_module(store, idx, core::ptr::null_mut()) },
+        status::SPACEWASM_ERR_NULL_ARG
+    );
+    assert_eq!(
+        unsafe { spacewasm_memory_from_module(store, 9, &mut memory) },
+        status::SPACEWASM_ERR_NOT_FOUND
+    );
+    assert_eq!(
+        unsafe { spacewasm_memory_from_module(store, idx, &mut memory) },
+        status::SPACEWASM_OK
+    );
+    // Memory size is at least one page.
+    let mut pages = 0u32;
+    assert_eq!(
+        unsafe { spacewasm_mem_size(memory, &mut pages) },
+        status::SPACEWASM_OK
+    );
+    assert!(pages >= 1, "guest has memory");
+    // read the value stored in heap from wasm
+    let mut dst1 = [0u8; 4];
+    assert_eq!(
+        unsafe { spacewasm_mem_read(memory, 0, dst1.as_mut_ptr(), dst1.len()) },
+        status::SPACEWASM_OK
+    );
+    assert_eq!(42i32.to_le_bytes(), dst1, "read i32 written by wasm func from memory");
+    // Write four bytes high in the page, then read them back.
+    let src = [0xDEu8, 0xAD, 0xBE, 0xEF];
+    assert_eq!(
+        unsafe { spacewasm_mem_write(memory, 1024, src.as_ptr(), src.len()) },
+        status::SPACEWASM_OK
+    );
+    let mut dst2 = [0u8; 4];
+    assert_eq!(
+        unsafe { spacewasm_mem_read(memory, 1024, dst2.as_mut_ptr(), dst2.len()) },
+        status::SPACEWASM_OK
+    );
+    assert_eq!(src, dst2, "write/read round trip");
+
     unsafe {
+        spacewasm_memory_destroy(memory);
         spacewasm_destroy(store);
         spacewasm_allocator_destroy(alloc);
     }
