@@ -3,6 +3,8 @@
 use core::ffi::c_char;
 use core::ffi::c_void;
 
+use spacewasm::Memory;
+use spacewasm::Rc;
 use spacewasm::{
     CodeBuilder, CompilerOptions, ControlFrame, DecoderStack, Engine, ExportDesc, HostFunction,
     HostModule, Interpreter, InterpreterRunner, Module, ModuleRef, OperandType, RawValue, Ref,
@@ -53,15 +55,15 @@ impl From<spacewasm_compiler_options_t> for CompilerOptions {
 
 /// An opaque handle to linear guest memory of a module, for use in memory operations.
 pub struct SpacewasmMemory {
-    store: *mut Store,
-    module_idx: u32,
+    memory: Rc<Memory>
 }
 
 impl SpacewasmMemory {
-    pub fn new(store: *mut Store, module_idx: u32) -> Self {
-        Self { store, module_idx }
+    pub fn new(memory: Rc<Memory>) -> Self {
+        Self { memory }
     }
 }
+
 /// Opaque storage for one validator control frame.
 #[repr(C)]
 pub struct spacewasm_control_frame_t {
@@ -1043,12 +1045,10 @@ pub unsafe extern "C" fn spacewasm_memory_from_module(
         return status::SPACEWASM_ERR_NULL_ARG;
     }
 
+    let memory = SpacewasmMemory::new(cengine.engine.store.get_memory(ModuleRef(module_idx as u8)).clone());
+
     let boxed = check!(
-        spacewasm::Box::new(SpacewasmMemory {
-            store: &mut cengine.engine.store as *mut Store,
-            module_idx,
-        })
-        .map_err(status::alloc_status)
+        spacewasm::Box::new(memory).map_err(status::alloc_status)
     );
 
     unsafe { *out_memory = spacewasm::Box::leak(boxed) as *mut SpacewasmMemory };
@@ -1069,13 +1069,7 @@ pub unsafe extern "C" fn spacewasm_mem_read(
     let Some(cmemory) = (unsafe { memory.as_ref() }) else {
         return status::SPACEWASM_ERR_NULL_ARG;
     };
-    let Some(store) = (unsafe { cmemory.store.as_ref() }) else {
-        return status::SPACEWASM_ERR_NULL_ARG;
-    };
-    if cmemory.module_idx as usize >= store.modules().len() {
-        return status::SPACEWASM_ERR_NOT_FOUND;
-    }
-    unsafe { host::mem_read(store, ModuleRef(cmemory.module_idx as u8), addr, dst, len) }
+    unsafe { host::mem_read(&(cmemory.memory), addr, dst, len) }
 }
 
 /// Write `len` bytes from `src` to guest memory at `addr`, from a host function.
@@ -1092,13 +1086,7 @@ pub unsafe extern "C" fn spacewasm_mem_write(
     let Some(cmemory) = (unsafe { memory.as_ref() }) else {
         return status::SPACEWASM_ERR_NULL_ARG;
     };
-    let Some(store) = (unsafe { cmemory.store.as_ref() }) else {
-        return status::SPACEWASM_ERR_NULL_ARG;
-    };
-    if cmemory.module_idx as usize >= store.modules().len() {
-        return status::SPACEWASM_ERR_NOT_FOUND;
-    }
-    unsafe { host::mem_write(store, ModuleRef(cmemory.module_idx as u8), addr, src, len) }
+    unsafe { host::mem_write(&(cmemory.memory), addr, src, len) }
 }
 
 /// Write the guest memory size in pages to `out_pages`, from a host function.
@@ -1113,12 +1101,5 @@ pub unsafe extern "C" fn spacewasm_mem_size(
     let Some(cmemory) = (unsafe { memory.as_ref() }) else {
         return status::SPACEWASM_ERR_NULL_ARG;
     };
-    let Some(store) = (unsafe { cmemory.store.as_ref() }) else {
-        return status::SPACEWASM_ERR_NULL_ARG;
-    };
-    if cmemory.module_idx as usize >= store.modules().len() {
-        return status::SPACEWASM_ERR_NOT_FOUND;
-    }
-
-    unsafe { host::mem_size(store, ModuleRef(cmemory.module_idx as u8), out_pages) }
+    unsafe { host::mem_size(&(cmemory.memory), out_pages) }
 }

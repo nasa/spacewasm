@@ -3,7 +3,7 @@
 use core::ffi::c_void;
 use core::ops::ControlFlow;
 
-use spacewasm::{Engine, HostFunctionBreak, HostFunctionResult, ModuleRef, Store, Value};
+use spacewasm::{Engine, HostFunctionBreak, HostFunctionResult, Memory, ModuleRef, Rc, Store, Value};
 
 use crate::{capi::SpacewasmMemory, value::spacewasm_value_t};
 
@@ -88,8 +88,7 @@ impl CHostFunction {
 
         // Expose the borrowed store as an opaque pointer. The callback
         // may only use it for the duration of this call.
-        let mut memory =
-            SpacewasmMemory::new(&mut state.store as *mut Store, state.module.0 as u32);
+        let mut memory = SpacewasmMemory::new(state.memory);
         // SAFETY: `f` is a valid C function pointer supplied at registration.
         let outcome = unsafe {
             (self.f)(
@@ -124,8 +123,7 @@ impl CHostFunction {
 /// # Safety
 /// `memory` must be a live memory handle; `src` must be valid for `len` bytes.
 pub unsafe fn mem_read(
-    store: &Store,
-    module: ModuleRef,
+    memory: &Rc<Memory>,
     addr: u32,
     dst: *mut u8,
     len: usize,
@@ -133,7 +131,7 @@ pub unsafe fn mem_read(
     if dst.is_null() && len != 0 {
         return crate::status::SPACEWASM_ERR_NULL_ARG;
     }
-    match store.get_memory(module).load(addr as usize, len) {
+    match memory.load(addr as usize, len) {
         Ok(src) => {
             // SAFETY: caller guarantees dst is valid for len bytes; src is a
             // valid slice of len bytes from guest memory.
@@ -149,8 +147,7 @@ pub unsafe fn mem_read(
 /// # Safety
 /// `memory` must be a live memory handle; `src` must be valid for `len` bytes.
 pub unsafe fn mem_write(
-    store: &Store,
-    module: ModuleRef,
+    memory: &Rc<Memory>,
     addr: u32,
     src: *const u8,
     len: usize,
@@ -160,7 +157,7 @@ pub unsafe fn mem_write(
     }
     // SAFETY: caller guarantees src is valid for len bytes.
     let data = unsafe { core::slice::from_raw_parts(src, len) };
-    match store.get_memory(module).store(addr as usize, data) {
+    match memory.store(addr as usize, data) {
         Ok(()) => crate::status::SPACEWASM_OK,
         Err(e) => crate::status::memory_status(e),
     }
@@ -171,15 +168,14 @@ pub unsafe fn mem_write(
 /// # Safety
 /// `memory` must be a live memory handle; `out_pages` must be a valid pointer.
 pub unsafe fn mem_size(
-    store: &Store,
-    module: ModuleRef,
+    memory: &Rc<Memory>,
     out_pages: *mut u32,
 ) -> crate::status::spacewasm_status_t {
     if out_pages.is_null() {
         return crate::status::SPACEWASM_ERR_NULL_ARG;
     }
     // SAFETY: out_pages is non-null and valid per the contract.
-    let memory_pages = store.get_memory(module).size();
+    let memory_pages = memory.size();
     unsafe { *out_pages = memory_pages };
     crate::status::SPACEWASM_OK
 }
