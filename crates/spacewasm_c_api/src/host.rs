@@ -5,7 +5,7 @@ use core::ops::ControlFlow;
 
 use spacewasm::{Engine, HostFunctionBreak, HostFunctionResult, Memory, Rc, Value};
 
-use crate::{capi::SpacewasmMemory, value::spacewasm_value_t};
+use crate::{capi::spacewasm_memory_t, value::spacewasm_value_t};
 
 /// Maximum number of parameters marshalled for a single host call; larger
 /// arities trap.
@@ -14,7 +14,7 @@ const MAX_HOST_PARAMS: usize = 32;
 /// Callback signature for a host function implemented in C.
 pub type spacewasm_host_fn_t = Option<
     unsafe extern "C" fn(
-        memory: *mut SpacewasmMemory,
+        memory: *mut spacewasm_memory_t,
         userdata: *mut c_void,
         params: *const spacewasm_value_t,
         n_params: usize,
@@ -41,7 +41,7 @@ pub enum spacewasm_hostcall_result_t {
 /// boxed Rust closure that [`spacewasm::HostFunction`] expects.
 pub(crate) struct CHostFunction {
     f: unsafe extern "C" fn(
-        *mut SpacewasmMemory,
+        *mut spacewasm_memory_t,
         *mut c_void,
         *const spacewasm_value_t,
         usize,
@@ -53,7 +53,7 @@ pub(crate) struct CHostFunction {
 impl CHostFunction {
     pub(crate) fn new(
         f: unsafe extern "C" fn(
-            *mut SpacewasmMemory,
+            *mut spacewasm_memory_t,
             *mut c_void,
             *const spacewasm_value_t,
             usize,
@@ -92,7 +92,7 @@ impl CHostFunction {
         // SAFETY: `f` is a valid C function pointer supplied at registration.
         let outcome = unsafe {
             (self.f)(
-                &mut memory as *mut Rc<Memory> as *mut SpacewasmMemory,
+                &mut memory as *mut Rc<Memory> as *mut spacewasm_memory_t,
                 self.userdata,
                 params.as_ptr(),
                 args.len(),

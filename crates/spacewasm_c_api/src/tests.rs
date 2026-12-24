@@ -554,7 +554,7 @@ fn invoke_add(
 
 /// Host implementation of `env.add_one`: returns `param + 1`.
 unsafe extern "C" fn add_one(
-    _memory: *mut SpacewasmMemory,
+    _memory: *mut spacewasm_memory_t,
     _userdata: *mut c_void,
     params: *const spacewasm_value_t,
     n: usize,
@@ -2642,7 +2642,7 @@ fn run_out_trap_output_path() {
 /// *while still writing to `out`*, to prove the interpreter honours the "no
 /// value" outcome and does not push the stale `out` onto the Wasm stack.
 unsafe extern "C" fn sink(
-    _memory: *mut SpacewasmMemory,
+    _memory: *mut spacewasm_memory_t,
     _userdata: *mut c_void,
     _params: *const spacewasm_value_t,
     n: usize,
@@ -2658,7 +2658,7 @@ unsafe extern "C" fn sink(
 
 /// Host callback that pauses execution without returning a value.
 unsafe extern "C" fn pause_host(
-    _memory: *mut SpacewasmMemory,
+    _memory: *mut spacewasm_memory_t,
     _userdata: *mut c_void,
     _params: *const spacewasm_value_t,
     _n: usize,
@@ -2669,7 +2669,7 @@ unsafe extern "C" fn pause_host(
 
 /// Host callback that pauses execution and expects to return an i32.
 unsafe extern "C" fn pause_i32_host(
-    _memory: *mut SpacewasmMemory,
+    _memory: *mut spacewasm_memory_t,
     _userdata: *mut c_void,
     _params: *const spacewasm_value_t,
     _n: usize,
@@ -2682,7 +2682,7 @@ unsafe extern "C" fn pause_i32_host(
 /// caller's guest memory, then returns `param + 1` so the `HOST_WASM` guest flow
 /// still produces its expected result.
 unsafe extern "C" fn mem_probe(
-    memory: *mut SpacewasmMemory,
+    memory: *mut spacewasm_memory_t,
     _userdata: *mut c_void,
     params: *const spacewasm_value_t,
     n: usize,
@@ -2743,7 +2743,7 @@ unsafe extern "C" fn mem_probe(
 /// Host implementation of `env.probe`: pauses, so the embedder can read the
 /// backtrace of the call that reached it.
 unsafe extern "C" fn backtrace_probe(
-    _memory: *mut SpacewasmMemory,
+    _memory: *mut spacewasm_memory_t,
     _userdata: *mut c_void,
     _params: *const spacewasm_value_t,
     _n: usize,
@@ -2958,7 +2958,7 @@ fn host_memory_accessors() {
     );
     assert_eq!(unsafe { out.u.i32_ }, 42);
 
-    let mut memory: *mut SpacewasmMemory = core::ptr::null_mut();
+    let mut memory: *mut spacewasm_memory_t = core::ptr::null_mut();
     assert_eq!(
         unsafe { spacewasm_mem_from_module(core::ptr::null_mut(), idx, &mut memory) },
         status::SPACEWASM_ERR_NULL_ARG

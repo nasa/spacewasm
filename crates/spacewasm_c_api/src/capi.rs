@@ -54,8 +54,9 @@ impl From<spacewasm_compiler_options_t> for CompilerOptions {
 }
 
 /// An opaque handle to linear guest memory of a module, for use in memory operations.
-#[repr(transparent)]
-pub struct SpacewasmMemory(Rc<Memory>);
+pub struct spacewasm_memory_t {
+    _opaque: [u8; 0],
+}
 
 /// Opaque storage for one validator control frame.
 #[repr(C)]
@@ -1011,11 +1012,12 @@ pub unsafe extern "C" fn spacewasm_destroy(engine: *mut CEngine) {
 /// # Safety
 /// `memory` must be null or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn spacewasm_mem_destroy(memory: *mut SpacewasmMemory) {
+pub unsafe extern "C" fn spacewasm_mem_destroy(memory: *mut spacewasm_memory_t) {
     if memory.is_null() {
         return;
     }
-    let _ = unsafe { spacewasm::Box::from_raw(spacewasm::GlobalAllocator, memory) };
+    let _ =
+        unsafe { spacewasm::Box::from_raw(spacewasm::GlobalAllocator, memory as *mut Rc<Memory>) };
 }
 
 /// Place a memory handle into `out_memory` from the given engine and module index
@@ -1026,7 +1028,7 @@ pub unsafe extern "C" fn spacewasm_mem_destroy(memory: *mut SpacewasmMemory) {
 pub unsafe extern "C" fn spacewasm_mem_from_module(
     engine: *mut CEngine,
     module_idx: u32,
-    out_memory: *mut *mut SpacewasmMemory,
+    out_memory: *mut *mut spacewasm_memory_t,
 ) -> spacewasm_status_t {
     let Some(cengine) = (unsafe { engine.as_mut() }) else {
         return status::SPACEWASM_ERR_NULL_ARG;
@@ -1046,7 +1048,9 @@ pub unsafe extern "C" fn spacewasm_mem_from_module(
 
     let boxed = check!(spacewasm::Box::new(memory).map_err(status::alloc_status));
 
-    unsafe { *out_memory = spacewasm::Box::leak(boxed) as *mut Rc<Memory> as *mut SpacewasmMemory };
+    unsafe {
+        *out_memory = spacewasm::Box::leak(boxed) as *mut Rc<Memory> as *mut spacewasm_memory_t
+    };
     spacewasm_status_t::SPACEWASM_OK
 }
 
@@ -1056,7 +1060,7 @@ pub unsafe extern "C" fn spacewasm_mem_from_module(
 /// `memory` must be live; `dst` valid for `len` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn spacewasm_mem_read(
-    memory: *mut SpacewasmMemory,
+    memory: *mut spacewasm_memory_t,
     addr: u32,
     dst: *mut u8,
     len: usize,
@@ -1073,7 +1077,7 @@ pub unsafe extern "C" fn spacewasm_mem_read(
 /// `memory` must be live; `src` valid for `len` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn spacewasm_mem_write(
-    memory: *mut SpacewasmMemory,
+    memory: *mut spacewasm_memory_t,
     addr: u32,
     src: *const u8,
     len: usize,
@@ -1090,7 +1094,7 @@ pub unsafe extern "C" fn spacewasm_mem_write(
 /// `memory` must be live; `out_pages` valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn spacewasm_mem_size(
-    memory: *mut SpacewasmMemory,
+    memory: *mut spacewasm_memory_t,
     out_pages: *mut u32,
 ) -> spacewasm_status_t {
     let Some(cmemory) = (unsafe { (memory as *mut Rc<Memory>).as_ref() }) else {

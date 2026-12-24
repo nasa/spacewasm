@@ -446,6 +446,7 @@ static spacewasm_hostcall_result_t add_one_mem(spacewasm_memory_t* memory, void*
                                                const spacewasm_value_t* params, size_t n,
                                                spacewasm_value_t* out) {
     (void)userdata;
+    (void)out;
     if (n != 1) {
         return SPACEWASM_TRAP;
     }
@@ -464,10 +465,10 @@ static int test_host_function_and_memory(void) {
     CHECK(spacewasm_add_host_module(&host, "env", 2, 0, &hmod) == SPACEWASM_OK, "add_host_module");
     CHECK(spacewasm_add_host_function(&host, hmod, "add_one", "i", "i", add_one, NULL) ==
               SPACEWASM_OK,
-          "add_one_host_function");
+          "add_host_function");
     CHECK(spacewasm_add_host_function(&host, hmod, "add_one_mem", "i", "", add_one_mem, NULL) ==
               SPACEWASM_OK,
-          "add_one_mem_host_function");
+          "add_mem_host_function");
 
     spacewasm_t* store = NULL;
     CHECK(spacewasm_new(&host, 1024, 1, opts(256), &store) == SPACEWASM_OK, "store_new");
@@ -527,8 +528,7 @@ static int test_globals(void) {
     spacewasm_host_t host;
     CHECK(spacewasm_host_new(0, &host) == SPACEWASM_OK, "host_new");
     spacewasm_t* store = NULL;
-    spacewasm_status_t i = spacewasm_new(&host, 1024, 1, opts(256), &store);
-    CHECK(i == SPACEWASM_OK, "store_new, %u", i);
+    CHECK(spacewasm_new(&host, 1024, 1, opts(256), &store) == SPACEWASM_OK, "store_new");
 
     spacewasm_allocator_t* alloc =
         spacewasm_allocator_new(mem_alloc, mem_realloc, mem_dealloc, NULL);

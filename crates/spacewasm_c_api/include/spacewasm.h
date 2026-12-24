@@ -359,7 +359,10 @@ typedef struct spacewasm_t spacewasm_t;
 
 typedef struct spacewasm_host_module_t spacewasm_host_module_t;
 
-typedef struct Rc_Memory Rc_Memory;
+/*
+ An opaque handle to linear guest memory of a module, for use in memory operations.
+ */
+typedef struct spacewasm_memory_t spacewasm_memory_t;
 
 /*
  Allocate `size` bytes aligned to `align`. Return NULL on failure.
@@ -388,11 +391,6 @@ typedef struct spacewasm_host_t {
 } spacewasm_host_t;
 
 /*
- An opaque handle to linear guest memory of a module, for use in memory operations.
- */
-typedef struct Rc_Memory spacewasm_memory_t;
-
-/*
  FFI-safe union of the four WebAssembly 1.0 value payloads.
  */
 typedef union spacewasm_value_payload_t {
@@ -413,7 +411,7 @@ typedef struct spacewasm_value_t {
 /*
  Callback signature for a host function implemented in C.
  */
-typedef spacewasm_hostcall_result_t (*spacewasm_host_fn_t)(spacewasm_memory_t *memory,
+typedef spacewasm_hostcall_result_t (*spacewasm_host_fn_t)(struct spacewasm_memory_t *memory,
                                                            void *userdata,
                                                            const struct spacewasm_value_t *params,
                                                            size_t n_params,
@@ -778,7 +776,7 @@ void spacewasm_destroy(struct spacewasm_t *engine);
  # Safety
  `memory` must be null or a live handle.
  */
-void spacewasm_mem_destroy(spacewasm_memory_t *memory);
+void spacewasm_mem_destroy(struct spacewasm_memory_t *memory);
 
 /*
  Place a memory handle into `out_memory` from the given engine and module index
@@ -788,7 +786,7 @@ void spacewasm_mem_destroy(spacewasm_memory_t *memory);
  */
 spacewasm_status_t spacewasm_mem_from_module(struct spacewasm_t *engine,
                                              uint32_t module_idx,
-                                             spacewasm_memory_t **out_memory);
+                                             struct spacewasm_memory_t **out_memory);
 
 /*
  Read `len` bytes of guest memory at `addr` into `dst`, from a host function.
@@ -796,7 +794,7 @@ spacewasm_status_t spacewasm_mem_from_module(struct spacewasm_t *engine,
  # Safety
  `memory` must be live; `dst` valid for `len` bytes.
  */
-spacewasm_status_t spacewasm_mem_read(spacewasm_memory_t *memory,
+spacewasm_status_t spacewasm_mem_read(struct spacewasm_memory_t *memory,
                                       uint32_t addr,
                                       uint8_t *dst,
                                       size_t len);
@@ -807,7 +805,7 @@ spacewasm_status_t spacewasm_mem_read(spacewasm_memory_t *memory,
  # Safety
  `memory` must be live; `src` valid for `len` bytes.
  */
-spacewasm_status_t spacewasm_mem_write(spacewasm_memory_t *memory,
+spacewasm_status_t spacewasm_mem_write(struct spacewasm_memory_t *memory,
                                        uint32_t addr,
                                        const uint8_t *src,
                                        size_t len);
@@ -818,7 +816,7 @@ spacewasm_status_t spacewasm_mem_write(spacewasm_memory_t *memory,
  # Safety
  `memory` must be live; `out_pages` valid.
  */
-spacewasm_status_t spacewasm_mem_size(spacewasm_memory_t *memory, uint32_t *out_pages);
+spacewasm_status_t spacewasm_mem_size(struct spacewasm_memory_t *memory, uint32_t *out_pages);
 
 /*
  Handle a spacewasm Rust panic. This function should not return
