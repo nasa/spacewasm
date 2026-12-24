@@ -54,6 +54,12 @@ impl From<spacewasm_compiler_options_t> for CompilerOptions {
 }
 
 /// An opaque handle to linear guest memory of a module, for use in memory operations.
+/// 
+/// This handle is either borrowed (such as in host callbacks) or owned by the caller (like
+/// in `spacewasm_mem_from_module`). In the case of owned callbacks, it is required to be freed
+/// with `spacewasm_mem_destroy` after use.
+/// 
+/// Memory handles are not thread safe.
 pub struct spacewasm_memory_t {
     pub(crate) memory: Rc<Memory>,
     pub(crate) owned: bool,
@@ -1025,8 +1031,8 @@ pub unsafe extern "C" fn spacewasm_mem_destroy(memory: *mut spacewasm_memory_t) 
 }
 
 /// Place a memory handle into `out_memory` from the given engine and module index.
-/// 
-/// Unlike memory handles in a host callback, the handle is owned by the called and
+///
+/// Unlike memory handles in a host callback, the handle is owned by the caller and
 /// *MUST* be freed with spacewasm_mem_destroy(...)!
 ///
 /// # Safety
@@ -1068,7 +1074,7 @@ pub unsafe extern "C" fn spacewasm_mem_from_module(
 /// `memory` must be live; `dst` valid for `len` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn spacewasm_mem_read(
-    memory: *mut spacewasm_memory_t,
+    memory: *const spacewasm_memory_t,
     addr: u32,
     dst: *mut u8,
     len: usize,
@@ -1102,7 +1108,7 @@ pub unsafe extern "C" fn spacewasm_mem_write(
 /// `memory` must be live; `out_pages` valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn spacewasm_mem_size(
-    memory: *mut spacewasm_memory_t,
+    memory: *const spacewasm_memory_t,
     out_pages: *mut u32,
 ) -> spacewasm_status_t {
     let Some(cmemory) = (unsafe { memory.as_ref() }) else {

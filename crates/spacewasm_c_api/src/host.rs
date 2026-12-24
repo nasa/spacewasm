@@ -12,6 +12,9 @@ use crate::{capi::spacewasm_memory_t, value::spacewasm_value_t};
 const MAX_HOST_PARAMS: usize = 32;
 
 /// Callback signature for a host function implemented in C.
+/// 
+/// # Safety
+/// The memory handle is borrowed and only valid for the duration of the callback.
 pub type spacewasm_host_fn_t = Option<
     unsafe extern "C" fn(
         memory: *mut spacewasm_memory_t,

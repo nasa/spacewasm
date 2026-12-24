@@ -361,6 +361,12 @@ typedef struct spacewasm_host_module_t spacewasm_host_module_t;
 
 /*
  An opaque handle to linear guest memory of a module, for use in memory operations.
+ 
+ This handle is either borrowed (such as in host callbacks) or owned by the caller (like
+ in `spacewasm_mem_from_module`). In the case of owned callbacks, it is required to be freed
+ with `spacewasm_mem_destroy` after use.
+ 
+ Memory handles are not thread safe.
  */
 typedef struct spacewasm_memory_t spacewasm_memory_t;
 
@@ -410,6 +416,9 @@ typedef struct spacewasm_value_t {
 
 /*
  Callback signature for a host function implemented in C.
+ 
+ # Safety
+ The memory handle is borrowed and only valid for the duration of the callback.
  */
 typedef spacewasm_hostcall_result_t (*spacewasm_host_fn_t)(struct spacewasm_memory_t *memory,
                                                            void *userdata,
@@ -781,7 +790,7 @@ void spacewasm_mem_destroy(struct spacewasm_memory_t *memory);
 /*
  Place a memory handle into `out_memory` from the given engine and module index.
  
- Unlike memory handles in a host callback, the handle is owned by the called and
+ Unlike memory handles in a host callback, the handle is owned by the caller and
  *MUST* be freed with spacewasm_mem_destroy(...)!
 
  # Safety
@@ -797,7 +806,7 @@ spacewasm_status_t spacewasm_mem_from_module(struct spacewasm_t *engine,
  # Safety
  `memory` must be live; `dst` valid for `len` bytes.
  */
-spacewasm_status_t spacewasm_mem_read(struct spacewasm_memory_t *memory,
+spacewasm_status_t spacewasm_mem_read(const struct spacewasm_memory_t *memory,
                                       uint32_t addr,
                                       uint8_t *dst,
                                       size_t len);
@@ -819,7 +828,7 @@ spacewasm_status_t spacewasm_mem_write(struct spacewasm_memory_t *memory,
  # Safety
  `memory` must be live; `out_pages` valid.
  */
-spacewasm_status_t spacewasm_mem_size(struct spacewasm_memory_t *memory, uint32_t *out_pages);
+spacewasm_status_t spacewasm_mem_size(const struct spacewasm_memory_t *memory, uint32_t *out_pages);
 
 /*
  Handle a spacewasm Rust panic. This function should not return
