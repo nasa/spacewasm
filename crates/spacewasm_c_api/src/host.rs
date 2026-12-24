@@ -3,37 +3,21 @@
 use core::ffi::c_void;
 use core::ops::ControlFlow;
 
-use spacewasm::{Engine, HostFunctionBreak, HostFunctionResult, Value};
+use spacewasm::{Engine, HostFunctionBreak, HostFunctionResult, Memory, Rc, Value};
 
-use crate::value::spacewasm_value_t;
+use crate::{capi::spacewasm_memory_t, value::spacewasm_value_t};
 
 /// Maximum number of parameters marshalled for a single host call; larger
 /// arities trap.
 const MAX_HOST_PARAMS: usize = 32;
 
-/// Opaque handle passed to C host callbacks, wrapping a borrowed core
-/// [`Engine`]. Valid only for the duration of the call.
-pub struct SpacewasmCaller;
-
-impl SpacewasmCaller {
-    /// Re-derive the borrowed engine from an opaque caller pointer.
-    ///
-    /// # Safety
-    /// `ptr` must be a caller pointer from the trampoline for an in-progress call.
-    pub(crate) unsafe fn state<'a>(ptr: *const SpacewasmCaller) -> Option<&'a Engine> {
-        if ptr.is_null() {
-            None
-        } else {
-            Some(unsafe { &*(ptr as *const Engine) })
-        }
-    }
-}
-
-/// Callback signature for a host function implemented in C. `caller` is an
-/// opaque handle for `spacewasm_mem_*`; write `out_result` iff returning a value.
+/// Callback signature for a host function implemented in C.
+///
+/// # Safety
+/// The memory handle is borrowed and only valid for the duration of the callback.
 pub type spacewasm_host_fn_t = Option<
     unsafe extern "C" fn(
-        caller: *mut SpacewasmCaller,
+        memory: *mut spacewasm_memory_t,
         userdata: *mut c_void,
         params: *const spacewasm_value_t,
         n_params: usize,
@@ -60,7 +44,7 @@ pub enum spacewasm_hostcall_result_t {
 /// boxed Rust closure that [`spacewasm::HostFunction`] expects.
 pub(crate) struct CHostFunction {
     f: unsafe extern "C" fn(
-        *mut SpacewasmCaller,
+        *mut spacewasm_memory_t,
         *mut c_void,
         *const spacewasm_value_t,
         usize,
@@ -72,7 +56,7 @@ pub(crate) struct CHostFunction {
 impl CHostFunction {
     pub(crate) fn new(
         f: unsafe extern "C" fn(
-            *mut SpacewasmCaller,
+            *mut spacewasm_memory_t,
             *mut c_void,
             *const spacewasm_value_t,
             usize,
@@ -84,7 +68,7 @@ impl CHostFunction {
     }
 
     /// Invoke the C callback for a guest→host call: marshal the arguments,
-    /// expose the state as an opaque caller handle, and translate the result
+    /// expose the store as an opaque handle, and translate the result
     /// back into spacewasm's `ControlFlow` outcome.
     pub(crate) fn call(&self, state: &mut Engine, args: &[Value]) -> HostFunctionResult {
         if args.len() > MAX_HOST_PARAMS {
@@ -105,14 +89,16 @@ impl CHostFunction {
             u: crate::value::spacewasm_value_payload_t { i32_: 0 },
         };
 
-        // Expose the borrowed state as an opaque caller pointer. The callback
+        // Expose the borrowed store as an opaque pointer. The callback
         // may only use it for the duration of this call.
-        let caller = state as *mut Engine as *mut SpacewasmCaller;
-
+        let mut memory = spacewasm_memory_t {
+            memory: state.memory.clone(),
+            owned: false,
+        };
         // SAFETY: `f` is a valid C function pointer supplied at registration.
         let outcome = unsafe {
             (self.f)(
-                caller,
+                &mut memory as *mut spacewasm_memory_t,
                 self.userdata,
                 params.as_ptr(),
                 args.len(),
@@ -138,24 +124,20 @@ impl CHostFunction {
     }
 }
 
-/// Read guest linear memory into a destination buffer from within a host
-/// callback. Returns a status code.
+/// Read guest linear memory into a destination buffer. Returns a status code.
 ///
 /// # Safety
-/// `caller` must be a live caller handle; `dst` must be valid for `len` bytes.
+/// `memory` must be a live memory handle; `dst` must be valid for `len` bytes.
 pub unsafe fn mem_read(
-    caller: *const SpacewasmCaller,
+    memory: &Rc<Memory>,
     addr: u32,
     dst: *mut u8,
     len: usize,
 ) -> crate::status::spacewasm_status_t {
-    let Some(state) = (unsafe { SpacewasmCaller::state(caller) }) else {
-        return crate::status::SPACEWASM_ERR_NULL_ARG;
-    };
     if dst.is_null() && len != 0 {
         return crate::status::SPACEWASM_ERR_NULL_ARG;
     }
-    match state.memory.load(addr as usize, len) {
+    match memory.load(addr as usize, len) {
         Ok(src) => {
             // SAFETY: caller guarantees dst is valid for len bytes; src is a
             // valid slice of len bytes from guest memory.
@@ -166,25 +148,22 @@ pub unsafe fn mem_read(
     }
 }
 
-/// Write a source buffer into guest linear memory from within a host callback.
+/// Write a source buffer into guest linear memory. Returns a status code.
 ///
 /// # Safety
-/// `caller` must be a live caller handle; `src` must be valid for `len` bytes.
+/// `memory` must be a live memory handle; `src` must be valid for `len` bytes.
 pub unsafe fn mem_write(
-    caller: *const SpacewasmCaller,
+    memory: &Rc<Memory>,
     addr: u32,
     src: *const u8,
     len: usize,
 ) -> crate::status::spacewasm_status_t {
-    let Some(state) = (unsafe { SpacewasmCaller::state(caller) }) else {
-        return crate::status::SPACEWASM_ERR_NULL_ARG;
-    };
     if src.is_null() && len != 0 {
         return crate::status::SPACEWASM_ERR_NULL_ARG;
     }
     // SAFETY: caller guarantees src is valid for len bytes.
     let data = unsafe { core::slice::from_raw_parts(src, len) };
-    match state.memory.store(addr as usize, data) {
+    match memory.store(addr as usize, data) {
         Ok(()) => crate::status::SPACEWASM_OK,
         Err(e) => crate::status::memory_status(e),
     }
@@ -193,18 +172,16 @@ pub unsafe fn mem_write(
 /// Report the size of guest linear memory in pages, from within a host callback.
 ///
 /// # Safety
-/// `caller` must be a live caller handle; `out_pages` must be a valid pointer.
+/// `memory` must be a live memory handle; `out_pages` must be a valid pointer.
 pub unsafe fn mem_size(
-    caller: *const SpacewasmCaller,
+    memory: &Rc<Memory>,
     out_pages: *mut u32,
 ) -> crate::status::spacewasm_status_t {
-    let Some(state) = (unsafe { SpacewasmCaller::state(caller) }) else {
-        return crate::status::SPACEWASM_ERR_NULL_ARG;
-    };
     if out_pages.is_null() {
         return crate::status::SPACEWASM_ERR_NULL_ARG;
     }
     // SAFETY: out_pages is non-null and valid per the contract.
-    unsafe { *out_pages = state.memory.size() };
+    let memory_pages = memory.size();
+    unsafe { *out_pages = memory_pages };
     crate::status::SPACEWASM_OK
 }
