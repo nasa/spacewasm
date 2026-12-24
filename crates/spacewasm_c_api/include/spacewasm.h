@@ -361,11 +361,11 @@ typedef struct spacewasm_host_module_t spacewasm_host_module_t;
 
 /*
  An opaque handle to linear guest memory of a module, for use in memory operations.
- 
+
  This handle is either borrowed (such as in host callbacks) or owned by the caller (like
  in `spacewasm_mem_from_module`). In the case of owned callbacks, it is required to be freed
  with `spacewasm_mem_destroy` after use.
- 
+
  Memory handles are not thread safe.
  */
 typedef struct spacewasm_memory_t spacewasm_memory_t;
@@ -416,7 +416,7 @@ typedef struct spacewasm_value_t {
 
 /*
  Callback signature for a host function implemented in C.
- 
+
  # Safety
  The memory handle is borrowed and only valid for the duration of the callback.
  */
