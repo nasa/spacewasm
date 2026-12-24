@@ -3,7 +3,7 @@
 use core::ffi::c_void;
 use core::ops::ControlFlow;
 
-use spacewasm::{Engine, HostFunctionBreak, HostFunctionResult, Memory, ModuleRef, Rc, Store, Value};
+use spacewasm::{Engine, HostFunctionBreak, HostFunctionResult, Memory, Rc, Value};
 
 use crate::{capi::SpacewasmMemory, value::spacewasm_value_t};
 
@@ -88,11 +88,11 @@ impl CHostFunction {
 
         // Expose the borrowed store as an opaque pointer. The callback
         // may only use it for the duration of this call.
-        let mut memory = SpacewasmMemory::new(state.memory);
+        let mut memory = state.memory.clone();
         // SAFETY: `f` is a valid C function pointer supplied at registration.
         let outcome = unsafe {
             (self.f)(
-                &mut memory as *mut SpacewasmMemory,
+                &mut memory as *mut Rc<Memory> as *mut SpacewasmMemory,
                 self.userdata,
                 params.as_ptr(),
                 args.len(),

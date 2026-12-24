@@ -8,7 +8,7 @@ use spacewasm::Rc;
 use spacewasm::{
     CodeBuilder, CompilerOptions, ControlFrame, DecoderStack, Engine, ExportDesc, HostFunction,
     HostModule, Interpreter, InterpreterRunner, Module, ModuleRef, OperandType, RawValue, Ref,
-    Store, ValType, Value, Vec, WasmRef,
+    ValType, Value, Vec, WasmRef,
 };
 
 use crate::alloc::CAllocator;
@@ -54,15 +54,8 @@ impl From<spacewasm_compiler_options_t> for CompilerOptions {
 }
 
 /// An opaque handle to linear guest memory of a module, for use in memory operations.
-pub struct SpacewasmMemory {
-    memory: Rc<Memory>
-}
-
-impl SpacewasmMemory {
-    pub fn new(memory: Rc<Memory>) -> Self {
-        Self { memory }
-    }
-}
+#[repr(transparent)]
+pub struct SpacewasmMemory(Rc<Memory>);
 
 /// Opaque storage for one validator control frame.
 #[repr(C)]
@@ -458,18 +451,6 @@ pub unsafe extern "C" fn spacewasm_host_destroy(host: *mut spacewasm_host_t) {
     // `HostModule`) is freed.
     let modules: Vec<HostModule> = unsafe { host.read() }.into();
     drop(modules);
-}
-
-/// Destroy a memory handle. No-op on null.
-///
-/// # Safety
-/// `memory` must be null or a live handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn spacewasm_memory_destroy(memory: *mut SpacewasmMemory) {
-    if memory.is_null() {
-        return;
-    }
-    let _ = unsafe { spacewasm::Box::from_raw(spacewasm::GlobalAllocator, memory) };
 }
 
 /// Find the module named `name`.
@@ -1025,12 +1006,24 @@ pub unsafe extern "C" fn spacewasm_destroy(engine: *mut CEngine) {
     let _ = unsafe { spacewasm::Box::from_raw(spacewasm::GlobalAllocator, engine) };
 }
 
+/// Destroy a memory handle. No-op on null.
+///
+/// # Safety
+/// `memory` must be null or a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn spacewasm_mem_destroy(memory: *mut SpacewasmMemory) {
+    if memory.is_null() {
+        return;
+    }
+    let _ = unsafe { spacewasm::Box::from_raw(spacewasm::GlobalAllocator, memory) };
+}
+
 /// Place a memory handle into `out_memory` from the given engine and module index
 ///
 /// # Safety
 /// `engine` must be live, `module_idx` should be valid
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn spacewasm_memory_from_module(
+pub unsafe extern "C" fn spacewasm_mem_from_module(
     engine: *mut CEngine,
     module_idx: u32,
     out_memory: *mut *mut SpacewasmMemory,
@@ -1045,13 +1038,15 @@ pub unsafe extern "C" fn spacewasm_memory_from_module(
         return status::SPACEWASM_ERR_NULL_ARG;
     }
 
-    let memory = SpacewasmMemory::new(cengine.engine.store.get_memory(ModuleRef(module_idx as u8)).clone());
+    let memory = cengine
+        .engine
+        .store
+        .get_memory(ModuleRef(module_idx as u8))
+        .clone();
 
-    let boxed = check!(
-        spacewasm::Box::new(memory).map_err(status::alloc_status)
-    );
+    let boxed = check!(spacewasm::Box::new(memory).map_err(status::alloc_status));
 
-    unsafe { *out_memory = spacewasm::Box::leak(boxed) as *mut SpacewasmMemory };
+    unsafe { *out_memory = spacewasm::Box::leak(boxed) as *mut Rc<Memory> as *mut SpacewasmMemory };
     spacewasm_status_t::SPACEWASM_OK
 }
 
@@ -1066,10 +1061,10 @@ pub unsafe extern "C" fn spacewasm_mem_read(
     dst: *mut u8,
     len: usize,
 ) -> spacewasm_status_t {
-    let Some(cmemory) = (unsafe { memory.as_ref() }) else {
+    let Some(cmemory) = (unsafe { (memory as *mut Rc<Memory>).as_ref() }) else {
         return status::SPACEWASM_ERR_NULL_ARG;
     };
-    unsafe { host::mem_read(&(cmemory.memory), addr, dst, len) }
+    unsafe { host::mem_read(cmemory, addr, dst, len) }
 }
 
 /// Write `len` bytes from `src` to guest memory at `addr`, from a host function.
@@ -1083,10 +1078,10 @@ pub unsafe extern "C" fn spacewasm_mem_write(
     src: *const u8,
     len: usize,
 ) -> spacewasm_status_t {
-    let Some(cmemory) = (unsafe { memory.as_ref() }) else {
+    let Some(cmemory) = (unsafe { (memory as *mut Rc<Memory>).as_ref() }) else {
         return status::SPACEWASM_ERR_NULL_ARG;
     };
-    unsafe { host::mem_write(&(cmemory.memory), addr, src, len) }
+    unsafe { host::mem_write(cmemory, addr, src, len) }
 }
 
 /// Write the guest memory size in pages to `out_pages`, from a host function.
@@ -1098,8 +1093,8 @@ pub unsafe extern "C" fn spacewasm_mem_size(
     memory: *mut SpacewasmMemory,
     out_pages: *mut u32,
 ) -> spacewasm_status_t {
-    let Some(cmemory) = (unsafe { memory.as_ref() }) else {
+    let Some(cmemory) = (unsafe { (memory as *mut Rc<Memory>).as_ref() }) else {
         return status::SPACEWASM_ERR_NULL_ARG;
     };
-    unsafe { host::mem_size(&(cmemory.memory), out_pages) }
+    unsafe { host::mem_size(cmemory, out_pages) }
 }

@@ -2960,19 +2960,19 @@ fn host_memory_accessors() {
 
     let mut memory: *mut SpacewasmMemory = core::ptr::null_mut();
     assert_eq!(
-        unsafe { spacewasm_memory_from_module(core::ptr::null_mut(), idx, &mut memory) },
+        unsafe { spacewasm_mem_from_module(core::ptr::null_mut(), idx, &mut memory) },
         status::SPACEWASM_ERR_NULL_ARG
     );
     assert_eq!(
-        unsafe { spacewasm_memory_from_module(store, idx, core::ptr::null_mut()) },
+        unsafe { spacewasm_mem_from_module(store, idx, core::ptr::null_mut()) },
         status::SPACEWASM_ERR_NULL_ARG
     );
     assert_eq!(
-        unsafe { spacewasm_memory_from_module(store, 9, &mut memory) },
+        unsafe { spacewasm_mem_from_module(store, 9, &mut memory) },
         status::SPACEWASM_ERR_NOT_FOUND
     );
     assert_eq!(
-        unsafe { spacewasm_memory_from_module(store, idx, &mut memory) },
+        unsafe { spacewasm_mem_from_module(store, idx, &mut memory) },
         status::SPACEWASM_OK
     );
     // Memory size is at least one page.
@@ -3007,7 +3007,7 @@ fn host_memory_accessors() {
     assert_eq!(src, dst2, "write/read round trip");
 
     unsafe {
-        spacewasm_memory_destroy(memory);
+        spacewasm_mem_destroy(memory);
         spacewasm_destroy(store);
         spacewasm_allocator_destroy(alloc);
     }
