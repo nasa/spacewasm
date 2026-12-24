@@ -493,23 +493,19 @@ static int test_host_function_and_memory(void) {
 
     spacewasm_memory_t* memory = NULL;
     uint8_t memory_contents[] = {0, 0, 0, 0};
-
     CHECK(spacewasm_mem_from_module(NULL, 0, &memory) == SPACEWASM_ERR_NULL_ARG,
           "memory_from_module null engine");
     CHECK(spacewasm_mem_from_module(store, 9, &memory) == SPACEWASM_ERR_NOT_FOUND,
           "memory_from_module bad index");
     CHECK(spacewasm_mem_from_module(store, 0, &memory) == SPACEWASM_OK, "memory_from_module");
-
     CHECK(spacewasm_mem_read(NULL, 0, (uint8_t*)&memory_contents, 4) == SPACEWASM_ERR_NULL_ARG,
           "mem_read null memory");
     CHECK(spacewasm_mem_read(memory, 0, (uint8_t*)&memory_contents, 4) == SPACEWASM_OK,
           "mem_read(0)");
     CHECK(load_i32_from_u8_array(memory_contents) == 42, "mem_read(0) == 42");
-
     store_i32_to_u8_array(18, memory_contents);
     CHECK(spacewasm_mem_write(memory, 0, (uint8_t*)&memory_contents, 4) == SPACEWASM_OK,
           "mem_write(0)");
-
     CHECK(spacewasm_find_export_func(store, 0, "run_mem", &idx) == SPACEWASM_OK, "find run_mem");
     CHECK(spacewasm_invoke(store, 0, idx, params, 0) == SPACEWASM_OK, "invoke run_mem");
     CHECK(run_to_completion(store, &trap) == SPACEWASM_RUN_FINISHED, "run_mem (trap=%d)",

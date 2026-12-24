@@ -121,7 +121,7 @@ impl CHostFunction {
 /// Read guest linear memory into a destination buffer. Returns a status code.
 ///
 /// # Safety
-/// `memory` must be a live memory handle; `src` must be valid for `len` bytes.
+/// `memory` must be a live memory handle; `dst` must be valid for `len` bytes.
 pub unsafe fn mem_read(
     memory: &Rc<Memory>,
     addr: u32,
