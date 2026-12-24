@@ -789,7 +789,7 @@ void spacewasm_mem_destroy(struct spacewasm_memory_t *memory);
 
 /*
  Place a memory handle into `out_memory` from the given engine and module index.
- 
+
  Unlike memory handles in a host callback, the handle is owned by the caller and
  *MUST* be freed with spacewasm_mem_destroy(...)!
 
