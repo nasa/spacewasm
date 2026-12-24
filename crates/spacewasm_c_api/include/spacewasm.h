@@ -771,7 +771,7 @@ spacewasm_status_t spacewasm_backtrace(const struct spacewasm_t *engine,
 void spacewasm_destroy(struct spacewasm_t *engine);
 
 /*
- Destroy a memory handle. No-op on null.
+ Destroy an owned memory handle. No-op on null or a borrowed handle.
 
  # Safety
  `memory` must be null or a live handle.
@@ -779,7 +779,10 @@ void spacewasm_destroy(struct spacewasm_t *engine);
 void spacewasm_mem_destroy(struct spacewasm_memory_t *memory);
 
 /*
- Place a memory handle into `out_memory` from the given engine and module index
+ Place a memory handle into `out_memory` from the given engine and module index.
+ 
+ Unlike memory handles in a host callback, the handle is owned by the called and
+ *MUST* be freed with spacewasm_mem_destroy(...)!
 
  # Safety
  `engine` must be live, `module_idx` should be valid

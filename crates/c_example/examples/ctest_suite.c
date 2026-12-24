@@ -454,6 +454,11 @@ static spacewasm_hostcall_result_t add_one_mem(spacewasm_memory_t* memory, void*
     spacewasm_mem_read(memory, params[0].u.i32_, (uint8_t*)&memory_contents, 4);
     store_i32_to_u8_array(load_i32_from_u8_array(memory_contents) + 1, memory_contents);
     spacewasm_mem_write(memory, params[0].u.i32_, (uint8_t*)&memory_contents, 4);
+
+    /* this `spacewasm_mem_destroy` call is not needed in a callback (the memory handle is
+     * borrowed), but is here in the test suite to confirm that using it does not cause a
+     * double-free */
+    spacewasm_mem_destroy(memory);
     return SPACEWASM_CONTINUE_NONE;
 }
 

@@ -88,11 +88,14 @@ impl CHostFunction {
 
         // Expose the borrowed store as an opaque pointer. The callback
         // may only use it for the duration of this call.
-        let mut memory = state.memory.clone();
+        let mut memory = spacewasm_memory_t {
+            memory: state.memory.clone(),
+            owned: false,
+        };
         // SAFETY: `f` is a valid C function pointer supplied at registration.
         let outcome = unsafe {
             (self.f)(
-                &mut memory as *mut Rc<Memory> as *mut spacewasm_memory_t,
+                &mut memory as *mut spacewasm_memory_t,
                 self.userdata,
                 params.as_ptr(),
                 args.len(),

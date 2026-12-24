@@ -2735,6 +2735,9 @@ unsafe extern "C" fn mem_probe(
         status::SPACEWASM_ERR_NULL_ARG
     );
 
+    // `spacewasm_mem_destroy` call is not needed here because the memory handle is borrowed
+    // and marked as such by the callback executor (so calling it is a no-op)
+
     let arg = unsafe { (*params).u.i32_ };
     unsafe { *out = i32_val(arg + 1) };
     spacewasm_hostcall_result_t::SPACEWASM_CONTINUE_SOME
