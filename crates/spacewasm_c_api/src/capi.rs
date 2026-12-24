@@ -54,11 +54,11 @@ impl From<spacewasm_compiler_options_t> for CompilerOptions {
 }
 
 /// An opaque handle to linear guest memory of a module, for use in memory operations.
-/// 
+///
 /// This handle is either borrowed (such as in host callbacks) or owned by the caller (like
 /// in `spacewasm_mem_from_module`). In the case of owned callbacks, it is required to be freed
 /// with `spacewasm_mem_destroy` after use.
-/// 
+///
 /// Memory handles are not thread safe.
 pub struct spacewasm_memory_t {
     pub(crate) memory: Rc<Memory>,
