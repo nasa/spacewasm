@@ -243,7 +243,7 @@ pub enum TrapReason {
     GlobalSetFailed,
     /// A memory operation is out of bounds
     OutOfMemory,
-    /// memory.grow failed because a host function has taken ownership of a memory
+    /// memory.grow failed because of external ownership of a memory
     MemoryRefNotUnique,
     /// A memory operation is out of bounds
     MemoryOutOfBounds,
