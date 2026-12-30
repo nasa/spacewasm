@@ -1156,6 +1156,7 @@ fn wast2json(source_wast_path: &Path, out_dir: &Path, test_filename: &str) {
     let output = ProcessCommand::new(&wast2json_bin)
         .arg(source_wast_path)
         .arg("--enable-custom-page-sizes")
+        .arg("--enable-multi-memory")
         .arg("-o")
         .arg(out_dir.join(format!("{}.json", test_filename)))
         .current_dir(out_dir)
@@ -1184,6 +1185,7 @@ pub fn convert_wast_for_miri() {
         "regression",
         "custom-page-sizes",
         "nontrapping-float-to-int",
+        "multi-memory",
     ];
 
     for subdir in wast_dirs {
