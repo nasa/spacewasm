@@ -455,10 +455,6 @@ static spacewasm_hostcall_result_t add_one_mem(spacewasm_memory_t* memory, void*
     store_i32_to_u8_array(load_i32_from_u8_array(memory_contents) + 1, memory_contents);
     spacewasm_mem_write(memory, params[0].u.i32_, (uint8_t*)&memory_contents, 4);
 
-    /* this `spacewasm_mem_destroy` call is not needed in a callback (the memory handle is
-     * borrowed), but is here in the test suite to confirm that using it does not cause a
-     * double-free */
-    spacewasm_mem_destroy(memory);
     return SPACEWASM_CONTINUE_NONE;
 }
 
@@ -496,7 +492,7 @@ static int test_host_function_and_memory(void) {
     CHECK(spacewasm_get_result(store, SPACEWASM_I32, &out) == SPACEWASM_OK, "run result");
     CHECK(out.u.i32_ == 42, "add_one(41)=%d", out.u.i32_);
 
-    spacewasm_memory_t* memory = NULL;
+    spacewasm_memory_t memory;
     uint8_t memory_contents[] = {0, 0, 0, 0};
     CHECK(spacewasm_mem_from_module(NULL, 0, &memory) == SPACEWASM_ERR_NULL_ARG,
           "memory_from_module null engine");
@@ -505,11 +501,11 @@ static int test_host_function_and_memory(void) {
     CHECK(spacewasm_mem_from_module(store, 0, &memory) == SPACEWASM_OK, "memory_from_module");
     CHECK(spacewasm_mem_read(NULL, 0, (uint8_t*)&memory_contents, 4) == SPACEWASM_ERR_NULL_ARG,
           "mem_read null memory");
-    CHECK(spacewasm_mem_read(memory, 0, (uint8_t*)&memory_contents, 4) == SPACEWASM_OK,
+    CHECK(spacewasm_mem_read(&memory, 0, (uint8_t*)&memory_contents, 4) == SPACEWASM_OK,
           "mem_read(0)");
     CHECK(load_i32_from_u8_array(memory_contents) == 42, "mem_read(0) == 42");
     store_i32_to_u8_array(18, memory_contents);
-    CHECK(spacewasm_mem_write(memory, 0, (uint8_t*)&memory_contents, 4) == SPACEWASM_OK,
+    CHECK(spacewasm_mem_write(&memory, 0, (uint8_t*)&memory_contents, 4) == SPACEWASM_OK,
           "mem_write(0)");
     CHECK(spacewasm_find_export_func(store, 0, "run_mem", &idx) == SPACEWASM_OK, "find run_mem");
     CHECK(spacewasm_invoke(store, 0, idx, params, 0) == SPACEWASM_OK, "invoke run_mem");
@@ -518,7 +514,6 @@ static int test_host_function_and_memory(void) {
     out = i32_val(0);
     CHECK(spacewasm_get_result(store, SPACEWASM_I32, &out) == SPACEWASM_OK, "run_mem result");
     CHECK(out.u.i32_ == 19, "add_one_mem(18)=%d", out.u.i32_);
-    spacewasm_mem_destroy(memory);
 
     spacewasm_destroy(store);
     spacewasm_allocator_destroy(alloc);

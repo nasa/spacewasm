@@ -358,15 +358,9 @@ typedef struct spacewasm_t spacewasm_t;
 typedef struct spacewasm_host_module_t spacewasm_host_module_t;
 
 /*
- An opaque handle to linear guest memory of a module, for use in memory operations.
-
- This handle is either borrowed (such as in host callbacks) or owned by the caller (like
- in `spacewasm_mem_from_module`). In the case of owned callbacks, it is required to be freed
- with `spacewasm_mem_destroy` after use.
-
- Memory handles are not thread safe.
+ Opaque handle for use in memory operations, wrapping a borrowed store.
  */
-typedef struct spacewasm_memory_t spacewasm_memory_t;
+typedef struct spacewasm_store_t spacewasm_store_t;
 
 /*
  Allocate `size` bytes aligned to `align`. Return NULL on failure.
@@ -393,6 +387,14 @@ typedef struct spacewasm_host_t {
     size_t capacity;
     size_t len;
 } spacewasm_host_t;
+
+/*
+ A handle to linear guest memory of a module, for use in memory operations.
+ */
+typedef struct spacewasm_memory_t {
+    struct spacewasm_store_t *store;
+    uint32_t module_idx;
+} spacewasm_memory_t;
 
 /*
  FFI-safe union of the four WebAssembly 1.0 value payloads.
@@ -778,25 +780,14 @@ spacewasm_status_t spacewasm_backtrace(const struct spacewasm_t *engine,
 void spacewasm_destroy(struct spacewasm_t *engine);
 
 /*
- Destroy an owned memory handle. No-op on null or a borrowed handle.
-
- # Safety
- `memory` must be null or a live handle.
- */
-void spacewasm_mem_destroy(struct spacewasm_memory_t *memory);
-
-/*
  Place a memory handle into `out_memory` from the given engine and module index.
-
- Unlike memory handles in a host callback, the handle is owned by the caller and
- *MUST* be freed with spacewasm_mem_destroy(...)!
 
  # Safety
  `engine` must be live, `module_idx` should be valid
  */
 spacewasm_status_t spacewasm_mem_from_module(struct spacewasm_t *engine,
                                              uint32_t module_idx,
-                                             struct spacewasm_memory_t **out_memory);
+                                             struct spacewasm_memory_t *out_memory);
 
 /*
  Read `len` bytes of guest memory at `addr` into `dst`, from a host function.
@@ -815,7 +806,7 @@ spacewasm_status_t spacewasm_mem_read(const struct spacewasm_memory_t *memory,
  # Safety
  `memory` must be live; `src` valid for `len` bytes.
  */
-spacewasm_status_t spacewasm_mem_write(struct spacewasm_memory_t *memory,
+spacewasm_status_t spacewasm_mem_write(const struct spacewasm_memory_t *memory,
                                        uint32_t addr,
                                        const uint8_t *src,
                                        size_t len);

@@ -3,13 +3,30 @@
 use core::ffi::c_void;
 use core::ops::ControlFlow;
 
-use spacewasm::{Engine, HostFunctionBreak, HostFunctionResult, Memory, Rc, Value};
+use spacewasm::{Engine, HostFunctionBreak, HostFunctionResult, Memory, Rc, Store, Value};
 
 use crate::{capi::spacewasm_memory_t, value::spacewasm_value_t};
 
 /// Maximum number of parameters marshalled for a single host call; larger
 /// arities trap.
 const MAX_HOST_PARAMS: usize = 32;
+
+/// Opaque handle for use in memory operations, wrapping a borrowed store.
+pub struct SpacewasmStore;
+
+impl SpacewasmStore {
+    /// Re-derive the borrowed store from an opaque store pointer.
+    ///
+    /// # Safety
+    /// `ptr` must be a store pointer from the trampoline for an in-progress call.
+    pub(crate) unsafe fn store<'a>(ptr: *const SpacewasmStore) -> Option<&'a Store> {
+        if ptr.is_null() {
+            None
+        } else {
+            Some(unsafe { &*(ptr as *const Store) })
+        }
+    }
+}
 
 /// Callback signature for a host function implemented in C.
 ///
@@ -89,11 +106,10 @@ impl CHostFunction {
             u: crate::value::spacewasm_value_payload_t { i32_: 0 },
         };
 
-        // Expose the borrowed store as an opaque pointer. The callback
-        // may only use it for the duration of this call.
+        // Expose the current module's memory as a spacewasm_memory_t
         let mut memory = spacewasm_memory_t {
-            memory: state.memory.clone(),
-            owned: false,
+            store: &mut state.store as *mut Store as *mut SpacewasmStore,
+            module_idx: state.module.0 as u32,
         };
         // SAFETY: `f` is a valid C function pointer supplied at registration.
         let outcome = unsafe {

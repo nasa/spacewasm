@@ -44,6 +44,7 @@ exclude = [
 [export.rename]
 "CAllocator" = "spacewasm_allocator_t"
 "CEngine" = "spacewasm_t"
+"SpacewasmStore" = "spacewasm_store_t"
 "HostModule" = "spacewasm_host_module_t"
 
 [parse]

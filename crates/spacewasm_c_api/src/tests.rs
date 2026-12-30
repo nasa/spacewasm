@@ -2735,9 +2735,6 @@ unsafe extern "C" fn mem_probe(
         status::SPACEWASM_ERR_NULL_ARG
     );
 
-    // `spacewasm_mem_destroy` call is not needed here because the memory handle is borrowed
-    // and marked as such by the callback executor (so calling it is a no-op)
-
     let arg = unsafe { (*params).u.i32_ };
     unsafe { *out = i32_val(arg + 1) };
     spacewasm_hostcall_result_t::SPACEWASM_CONTINUE_SOME
@@ -2961,7 +2958,10 @@ fn host_memory_accessors() {
     );
     assert_eq!(unsafe { out.u.i32_ }, 42);
 
-    let mut memory: *mut spacewasm_memory_t = core::ptr::null_mut();
+    let mut memory = spacewasm_memory_t {
+        store: core::ptr::null_mut(),
+        module_idx: u32::MAX
+    };
     assert_eq!(
         unsafe { spacewasm_mem_from_module(core::ptr::null_mut(), idx, &mut memory) },
         status::SPACEWASM_ERR_NULL_ARG
@@ -2981,14 +2981,14 @@ fn host_memory_accessors() {
     // Memory size is at least one page.
     let mut pages = 0u32;
     assert_eq!(
-        unsafe { spacewasm_mem_size(memory, &mut pages) },
+        unsafe { spacewasm_mem_size(&memory, &mut pages) },
         status::SPACEWASM_OK
     );
     assert!(pages >= 1, "guest has memory");
     // read the value stored in heap from wasm
     let mut dst1 = [0u8; 4];
     assert_eq!(
-        unsafe { spacewasm_mem_read(memory, 0, dst1.as_mut_ptr(), dst1.len()) },
+        unsafe { spacewasm_mem_read(&memory, 0, dst1.as_mut_ptr(), dst1.len()) },
         status::SPACEWASM_OK
     );
     assert_eq!(
@@ -2999,18 +2999,17 @@ fn host_memory_accessors() {
     // Write four bytes high in the page, then read them back.
     let src = [0xDEu8, 0xAD, 0xBE, 0xEF];
     assert_eq!(
-        unsafe { spacewasm_mem_write(memory, 1024, src.as_ptr(), src.len()) },
+        unsafe { spacewasm_mem_write(&memory, 1024, src.as_ptr(), src.len()) },
         status::SPACEWASM_OK
     );
     let mut dst2 = [0u8; 4];
     assert_eq!(
-        unsafe { spacewasm_mem_read(memory, 1024, dst2.as_mut_ptr(), dst2.len()) },
+        unsafe { spacewasm_mem_read(&memory, 1024, dst2.as_mut_ptr(), dst2.len()) },
         status::SPACEWASM_OK
     );
     assert_eq!(src, dst2, "write/read round trip");
 
     unsafe {
-        spacewasm_mem_destroy(memory);
         spacewasm_destroy(store);
         spacewasm_allocator_destroy(alloc);
     }
