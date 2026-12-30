@@ -7,15 +7,7 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 description = "C API layer for the spacewasm interpreter"
-# The C library package in `staticlib/` and the CMake build that drives it are
-# not part of the published Rust crate.
-include = ["/src/**/*.rs", "/include/spacewasm.h", "/build.rs", "/cbindgen.toml", "/README.md"]
 
-# This package is only an `rlib`, so that a Rust project can link it into its
-# own static library alongside its own panic handler and global allocator. The
-# standalone C library (`libspacewasm_c_api.a`, with a panic handler and a
-# C-registered allocator) is built by the `spacewasm_c_staticlib` package in
-# `staticlib/`.
 [lib]
 name = "spacewasm_c_api"
 path = "src/lib.rs"

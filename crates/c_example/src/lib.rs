@@ -23,8 +23,11 @@ pub fn find_cc() -> Option<&'static str> {
 /// Committed header directories: `spacewasm.h` from `spacewasm_c_api` and
 /// `spacewasm_staticlib.h` from `spacewasm_c_staticlib`.
 pub fn include_dirs() -> [PathBuf; 2] {
-    let c_api = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../spacewasm_c_api");
-    [c_api.join("include"), c_api.join("staticlib/include")]
+    let crates = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    [
+        crates.join("spacewasm_c_api/include"),
+        crates.join("spacewasm_c_staticlib/include"),
+    ]
 }
 
 /// handler + staticlib) under `target_dir`, and return the directory holding

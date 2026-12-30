@@ -1,6 +1,6 @@
 [workspace]
 
-members = ["crates/*", "crates/spacewasm_c_api/staticlib"]
+members = ["crates/*"]
 exclude = ["fuzz"]
 
 # `clippy::disallowed_methods` (configured in clippy.toml) is only enforced in

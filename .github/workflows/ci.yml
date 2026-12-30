@@ -156,7 +156,7 @@ jobs:
           # Fail if a regenerated header differs from what is tracked in git.
           if ! git diff --exit-code -- \
               crates/spacewasm_c_api/include/spacewasm.h \
-              crates/spacewasm_c_api/staticlib/include/spacewasm_staticlib.h; then
+              crates/spacewasm_c_staticlib/include/spacewasm_staticlib.h; then
             echo "::error::A C header is out of date. Run 'make gen-header' and commit the result."
             exit 1
           fi

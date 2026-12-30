@@ -151,7 +151,7 @@ trace-wasm-debug:
 gen-header:
 	cargo build -p spacewasm_c_staticlib --features codegen
 	@echo "Regenerated crates/spacewasm_c_api/include/spacewasm.h"
-	@echo "Regenerated crates/spacewasm_c_api/staticlib/include/spacewasm_staticlib.h"
+	@echo "Regenerated crates/spacewasm_c_staticlib/include/spacewasm_staticlib.h"
 
 # Clean fuzzer artifacts
 clean-artifacts:

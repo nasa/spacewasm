@@ -25,9 +25,9 @@ doctest = false
 codegen = ["dep:cbindgen", "c_api/codegen"]
 
 [dependencies]
-spacewasm = { path = "../../.." }
+spacewasm = { path = "../.." }
 # Renamed: this crate's own library is also called `spacewasm_c_api`.
-c_api = { package = "spacewasm_c_api", path = ".." }
+c_api = { package = "spacewasm_c_api", path = "../spacewasm_c_api" }
 
 [build-dependencies]
 cbindgen = { version = "0.29", optional = true }

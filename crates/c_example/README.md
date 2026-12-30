@@ -39,7 +39,7 @@ The driver is [`tests/c_abi.rs`](tests/c_abi.rs).
 
 - [`spacewasm_c_api`](../spacewasm_c_api): the `spacewasm_*` C entry points
   and [`spacewasm.h`](../spacewasm_c_api/include/spacewasm.h).
-- [`spacewasm_c_api/staticlib`](../spacewasm_c_api/staticlib): the staticlib
+- [`spacewasm_c_staticlib`](../spacewasm_c_staticlib): the staticlib
   wrapper (global allocator, panic handler) and
-  [`spacewasm_staticlib.h`](../spacewasm_c_api/staticlib/include/spacewasm_staticlib.h).
+  [`spacewasm_staticlib.h`](../spacewasm_c_staticlib/include/spacewasm_staticlib.h).
   Configuration options and header regeneration are documented there.
