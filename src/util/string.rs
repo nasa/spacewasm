@@ -6,6 +6,7 @@ use crate::{Allocator, Box, GlobalAllocator, ValidationError, Vec};
 use core::fmt;
 use core::fmt::Formatter;
 use core::ops::Deref;
+use core::str::FromStr;
 
 #[derive(Clone)]
 pub struct String<A: Allocator = GlobalAllocator>(Box<[u8], A>);
@@ -36,9 +37,17 @@ impl<A: Allocator> fmt::Debug for String<A> {
 impl TryFrom<&str> for String<GlobalAllocator> {
     type Error = ValidationError;
 
-    fn try_from(value: &str) -> Result<Self, ValidationError> {
-        let mut v = Vec::new(value.len())?;
-        for byte in value.as_bytes() {
+    fn try_from(s: &str) -> Result<Self, Self::Error> {
+        s.parse()
+    }
+}
+
+impl FromStr for String<GlobalAllocator> {
+    type Err = ValidationError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let mut v = Vec::new(s.len())?;
+        for byte in s.as_bytes() {
             v.push(*byte);
         }
         Ok(String(v.into()))

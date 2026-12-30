@@ -489,7 +489,7 @@ impl SectionKind {
 pub struct CustomSection;
 
 impl CustomSection {
-    pub const MAX_NAME_LENGTH: usize = 32;
+    const MAX_NAME_LENGTH: usize = 32;
 
     pub fn read(
         wasm: &mut Reader,
