@@ -93,27 +93,24 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
-      - name: Verify spacewasm_c_api packaging
-        run: |
-          cargo build -p spacewasm_c_api --release --verbose
-          cargo package -p spacewasm_c_api --allow-dirty --no-verify
+      - name: Verify the C static library builds
+        # Not published: `spacewasm_c_staticlib` only builds
+        # `libspacewasm_c_api.a`. Building it here catches a broken C library
+        # before the Rust crate it wraps is published.
+        run: cargo build -p spacewasm_c_staticlib --release --verbose
 
       - name: Publish spacewasm_c_api to crates.io
         # Published after spacewasm since it depends on the exact matching
         # release. cargo waits for the dependency to be available in the index.
         # --allow-dirty: the injected version is an uncommitted working-tree change.
-        # --no-verify: skips cargo's verify build, which fails with "unwinding
-        # panics are not supported without std" for this no_std `panic = "abort"`
-        # staticlib/cdylib.
-        run: cargo publish -p spacewasm_c_api --allow-dirty --no-verify
+        run: cargo publish -p spacewasm_c_api --allow-dirty
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
       - name: Publish spacewasm_tools to crates.io
         # Published after spacewasm since it depends on the exact matching
-        # release, with the `ir-map` feature. Unlike spacewasm_c_api it is an
-        # ordinary `std` crate, so cargo's verify build runs: it builds the
-        # packaged crate against the spacewasm just published.
+        # release, with the `ir-map` feature. cargo's verify build runs: it
+        # builds the packaged crate against the spacewasm just published.
         # --allow-dirty: the injected version is an uncommitted working-tree change.
         run: cargo publish -p spacewasm_tools --allow-dirty
         env:

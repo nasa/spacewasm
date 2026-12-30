@@ -6,7 +6,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
 use crate::config::{GLOBAL_ALLOCATOR_MAX_PAGES, GLOBAL_ALLOCATOR_PAGE_SIZE};
-use crate::spacewasm_status_t;
+use c_api::spacewasm_status_t;
 use spacewasm::{AllocError, Allocator, PageAllocator};
 
 /// Allocate `size` bytes aligned to `align`. Return NULL on failure. Per page allocation.

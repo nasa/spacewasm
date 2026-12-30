@@ -1,17 +1,25 @@
-# SpaceWasm C API
+# spacewasm_c_api
 
-## CMake Integration
+C bindings for the [`spacewasm`](../..) WebAssembly interpreter, declared in
+[`include/spacewasm.h`](include/spacewasm.h).
 
-SpaceWasm can be easily included in your CMake project as well. Simply point your existing project to the
-`spacewasm_c_api` directory like so:
+## Usage
 
-```cmake
-add_subdirectory(spacewasm/crates/spacewasm_c_api)
-target_link_libraries(your_target PRIVATE spacewasm)
+1. Declare host functions with `spacewasm_host_new`,
+   `spacewasm_add_host_module` and `spacewasm_add_host_function`.
+2. Create an engine with `spacewasm_new`.
+3. Stream modules in with `spacewasm_load_module`.
+4. Find an export with `spacewasm_find_export_func`, start it with
+   `spacewasm_invoke`, and call `spacewasm_run` with a fuel budget until it
+   finishes, traps or pauses.
+5. Read the result with `spacewasm_get_result`, and free the engine with
+   `spacewasm_destroy`.
+
+See [`ctest.c`](../c_example/examples/ctest.c) for a minimal program, and
+[`ctest_suite.c`](../c_example/examples/ctest_suite.c) for the rest of the API.
+
+## Regenerating the header
+
+```sh
+cargo build -p spacewasm_c_api --features codegen
 ```
-
-Cross compiling simply requires setting `SPACEWASM_TARGET` to the appropriate Rust target triple, and
-requires the appropriate Rust toolchain and C toolchain installed.
-
-By default, release binaries are built unless `CMAKE_BUILD_TYPE` is set to `Debug`.
-
