@@ -30,7 +30,7 @@ pub struct Module {
     pub types: Box<[FuncType]>,
     pub functions: Box<[Func]>,
     pub table: Option<TableKind>,
-    pub memory: Option<MemoryKind>,
+    pub memories: Box<[MemoryKind]>,
     pub globals: Box<[Global]>,
     pub imports: Box<[Import]>,
     pub exports: Box<[Export]>,
@@ -135,7 +135,7 @@ impl Module {
             types: Vec::zero().into(),
             functions: Vec::zero().into(),
             table: None,
-            memory: None,
+            memory: Vec::zero().into(),
             globals: Vec::zero().into(),
             imports: Vec::zero().into(),
             exports: Vec::zero().into(),
@@ -302,7 +302,7 @@ impl Module {
                 self.table = TableSection::read(wasm)?;
             }
             Memory => {
-                self.memory = MemorySection::read(wasm, self, allocator)?;
+                self.memories = MemorySection::read(wasm, allocator)?.into();
             }
             Global => {
                 self.globals = GlobalSection::read(wasm, store, self)?.into();
@@ -651,23 +651,18 @@ pub struct MemorySection;
 impl MemorySection {
     pub fn read(
         wasm: &mut Reader,
-        module: &Module,
         allocator: Rc<dyn WasmMemoryAllocator>,
-    ) -> Result<Option<MemoryKind>, ValidationError> {
+    ) -> Result<Vec<MemoryKind>, ValidationError> {
         let len = wasm.read_u32()?;
-        if len > 1 {
-            Err(ValidationError::MultipleMemories)
-        } else if len == 0 {
-            Ok(None)
-        } else if module.memory.is_some() {
-            Err(ValidationError::MultipleMemories)
-        } else {
-            // We are allocating memory for this module
+        let mut out: Vec<MemoryKind> = Vec::new(len as usize)?;
+        for _ in 0..len {
             let ty = MemType::read(wasm)?;
-            let memory = Memory::new(ty, allocator)
+            let memory = Memory::new(ty, allocator.clone())
                 .map_err(|_| ValidationError::GuestMemoryAllocationFailure)?;
-            Ok(Some(MemoryKind::Owned(Rc::new(memory)?)))
+            out.push(MemoryKind::Owned(Rc::new(memory)?));
         }
+
+        Ok(out)
     }
 }
 
