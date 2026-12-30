@@ -20,9 +20,11 @@ pub fn find_cc() -> Option<&'static str> {
     None
 }
 
-/// Path to the `spacewasm_c_api` crate's committed header directory.
-pub fn include_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../spacewasm_c_api/include")
+/// Committed header directories: `spacewasm.h` from `spacewasm_c_api` and
+/// `spacewasm_staticlib.h` from `spacewasm_c_staticlib`.
+pub fn include_dirs() -> [PathBuf; 2] {
+    let c_api = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../spacewasm_c_api");
+    [c_api.join("include"), c_api.join("staticlib/include")]
 }
 
 /// handler + staticlib) under `target_dir`, and return the directory holding
@@ -36,7 +38,7 @@ pub fn build_staticlib(target_dir: &Path) -> PathBuf {
         "release"
     };
     let mut cmd = Command::new(env!("CARGO"));
-    cmd.args(["build", "-p", "spacewasm_c_api", "--target", target]);
+    cmd.args(["build", "-p", "spacewasm_c_staticlib", "--target", target]);
     if profile == "release" {
         cmd.arg("--release");
     }
@@ -80,9 +82,11 @@ pub fn build_staticlib(target_dir: &Path) -> PathBuf {
 /// producing `out`. Returns whether compilation/linking succeeded.
 pub fn compile_c(cc: &str, lib_dir: &Path, src: &Path, out: &Path) -> bool {
     let mut cmd = Command::new(cc);
-    cmd.arg(src)
-        .arg(format!("-I{}", include_dir().display()))
-        .arg(format!("-L{}", lib_dir.display()))
+    cmd.arg(src);
+    for dir in include_dirs() {
+        cmd.arg(format!("-I{}", dir.display()));
+    }
+    cmd.arg(format!("-L{}", lib_dir.display()))
         .arg("-lspacewasm_c_api")
         .arg("-g")
         .arg("-o")

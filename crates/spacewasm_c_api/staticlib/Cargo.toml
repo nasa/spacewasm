@@ -1,0 +1,36 @@
+[package]
+name = "spacewasm_c_staticlib"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Standalone C static library for the spacewasm interpreter"
+# Only the C library is built from this package. Rust projects depend on
+# `spacewasm_c_api` (an `rlib`) and bring their own panic handler and allocator.
+publish = false
+
+[lib]
+# Keeps the archive named `libspacewasm_c_api.a`.
+name = "spacewasm_c_api"
+path = "src/lib.rs"
+crate-type = ["staticlib"]
+doc = false
+doctest = false
+
+[features]
+# Regenerate `include/spacewasm_staticlib.h`, and `spacewasm.h` of
+# `spacewasm_c_api`, with cbindgen.
+codegen = ["dep:cbindgen", "c_api/codegen"]
+
+[dependencies]
+spacewasm = { path = "../../.." }
+# Renamed: this crate's own library is also called `spacewasm_c_api`.
+c_api = { package = "spacewasm_c_api", path = ".." }
+
+[build-dependencies]
+cbindgen = { version = "0.29", optional = true }
+
+[lints]
+workspace = true

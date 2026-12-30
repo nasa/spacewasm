@@ -48,7 +48,7 @@ ExternalProject_Add(
         ${SPACEWASM_CARGO_BINARY} build
           --locked
           --target ${SPACEWASM_TARGET}
-          --package spacewasm_c_api
+          --package spacewasm_c_staticlib
           ${SPACEWASM_BUILD_TYPE_FLAG}
     USES_TERMINAL_BUILD TRUE
     BINARY_DIR ${CMAKE_CURRENT_SOURCE_DIR}
@@ -64,5 +64,6 @@ target_link_libraries(spacewasm INTERFACE ${SPACEWASM_STATIC_FILES})
 target_include_directories(spacewasm
   INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/staticlib/include>
     $<INSTALL_INTERFACE:include>
 )

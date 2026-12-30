@@ -148,12 +148,16 @@ jobs:
 
       - name: Check C header codegen is up to date
         run: |
-          # Regenerate include/spacewasm.h from the Rust source. The build
-          # script writes the header in place when the `codegen` feature is on.
-          cargo build -p spacewasm_c_api --features codegen
-          # Fail if the regenerated header differs from what is tracked in git.
-          if ! git diff --exit-code -- crates/spacewasm_c_api/include/spacewasm.h; then
-            echo "::error::spacewasm.h is out of date. Run 'cargo build -p spacewasm_c_api --features codegen' and commit the result."
+          # Regenerate spacewasm.h and spacewasm_staticlib.h from the Rust
+          # source. The build scripts write the headers in place when the
+          # `codegen` feature is on (spacewasm_c_staticlib's enables
+          # spacewasm_c_api's).
+          cargo build -p spacewasm_c_staticlib --features codegen
+          # Fail if a regenerated header differs from what is tracked in git.
+          if ! git diff --exit-code -- \
+              crates/spacewasm_c_api/include/spacewasm.h \
+              crates/spacewasm_c_api/staticlib/include/spacewasm_staticlib.h; then
+            echo "::error::A C header is out of date. Run 'make gen-header' and commit the result."
             exit 1
           fi
 

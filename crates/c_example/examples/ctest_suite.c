@@ -3,6 +3,7 @@
  * Built and run by tests/c_abi.rs. Returns 0 iff every case passes.
  */
 #include "spacewasm.h"
+#include "spacewasm_staticlib.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -927,6 +928,12 @@ static int test_pause_and_resume_with_value(void) {
 /* ---- runner -------------------------------------------------------------- */
 
 int main(void) {
+    /* A NULL callback is rejected, leaving the allocator unset. */
+    if (spacewasm_set_global_allocator(NULL, heap_dealloc, NULL) != SPACEWASM_ERR_BAD_ARG ||
+        spacewasm_set_global_allocator(heap_alloc, NULL, NULL) != SPACEWASM_ERR_BAD_ARG) {
+        fprintf(stderr, "set_global_allocator accepted a NULL callback\n");
+        return 1;
+    }
     if (spacewasm_set_global_allocator(heap_alloc, heap_dealloc, NULL) != SPACEWASM_OK) {
         fprintf(stderr, "set_global_allocator failed\n");
         return 1;

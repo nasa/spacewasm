@@ -14,25 +14,10 @@ use crate::status::{self, spacewasm_run_status_t, spacewasm_status_t, spacewasm_
 use crate::stream::spacewasm_read_result_t;
 use crate::value::{spacewasm_valtype_t, spacewasm_value_payload_t, spacewasm_value_t};
 
-/// Serializes tests against the shared process-wide global allocator. See the
-/// module docs: the `no_std` page allocator is strict-LIFO, so allocations from
-/// concurrent tests must not interleave.
+/// Serializes tests that allocate through the process-wide global allocator.
+/// `spacewasm::global_allocator!` keeps its state in unsynchronized `static mut`
+/// globals, so allocations from concurrent tests must not interleave.
 static ALLOC_LOCK: Mutex<()> = Mutex::new(());
-
-/// Install the `std`-backed global allocator once. Idempotent: registering the
-/// same allocator again is harmless, and the C ABI has no "already set" error.
-fn ensure_global_allocator() {
-    let rc = crate::spacewasm_set_global_allocator(
-        Some(global_alloc),
-        Some(global_dealloc),
-        core::ptr::null_mut(),
-    );
-    assert_eq!(
-        rc,
-        crate::spacewasm_status_t::SPACEWASM_OK,
-        "set_global_allocator failed"
-    );
-}
 
 /// A minimum alignment matching what the C suite uses (`sizeof(void*)`).
 const MIN_ALIGN: usize = core::mem::align_of::<*mut c_void>();
@@ -41,25 +26,32 @@ fn layout(size: usize, align: usize) -> Layout {
     Layout::from_size_align(size, align.max(MIN_ALIGN)).expect("bad layout")
 }
 
-/// Page-granularity allocator backing the interpreter's internal Rust
-/// allocations (the global allocator wraps this in a page allocator).
-unsafe extern "C" fn global_alloc(_userdata: *mut c_void, size: usize, align: usize) -> *mut u8 {
-    if size == 0 {
-        return core::ptr::null_mut();
+/// `std`-backed heap for the interpreter's internal Rust allocations. This
+/// crate does not provide a global allocator (the C library in `staticlib/`
+/// does), so the test binary installs its own, as any Rust embedder would.
+struct StdAllocator;
+
+unsafe impl spacewasm::Allocator for StdAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> Result<*mut u8, spacewasm::AllocError> {
+        if layout.size() == 0 {
+            return Err(spacewasm::AllocError::AllocationFailed);
+        }
+        let ptr = unsafe { alloc(layout) };
+        if ptr.is_null() {
+            Err(spacewasm::AllocError::OutOfMemory)
+        } else {
+            Ok(ptr)
+        }
     }
-    unsafe { alloc(layout(size, align)) }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        if !ptr.is_null() {
+            unsafe { dealloc(ptr, layout) }
+        }
+    }
 }
 
-unsafe extern "C" fn global_dealloc(
-    _userdata: *mut c_void,
-    ptr: *mut u8,
-    size: usize,
-    align: usize,
-) {
-    if !ptr.is_null() {
-        unsafe { dealloc(ptr, layout(size, align)) }
-    }
-}
+spacewasm::global_allocator!(StdAllocator, StdAllocator);
 
 // ---- guest linear-memory allocator callbacks --------------------------------
 
@@ -573,7 +565,6 @@ unsafe extern "C" fn add_one(
 #[test]
 fn add_module_invoke() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -594,7 +585,6 @@ fn add_module_invoke() {
 #[test]
 fn check_func_signature() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -685,7 +675,6 @@ fn check_func_signature() {
 #[test]
 fn global_get_set() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -939,7 +928,6 @@ fn global_get_set() {
 #[test]
 fn global_get_set_all_types() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -1085,7 +1073,6 @@ fn global_get_set_all_types() {
 #[test]
 fn global_find_skips_imports() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 2, 256);
     let alloc = new_guest_allocator();
@@ -1161,7 +1148,6 @@ fn global_find_skips_imports() {
 #[test]
 fn two_modules_on_one_store() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 2, 256);
     let alloc = new_guest_allocator();
@@ -1217,7 +1203,6 @@ fn two_modules_on_one_store() {
 #[test]
 fn streaming_load() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -1239,7 +1224,6 @@ fn streaming_load() {
 #[test]
 fn streaming_read_error() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -1271,7 +1255,6 @@ fn streaming_read_error() {
 #[test]
 fn host_function_and_memory() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let mut host = core::mem::MaybeUninit::<spacewasm_host_t>::uninit();
     assert_eq!(
@@ -1345,7 +1328,6 @@ fn host_function_and_memory() {
 #[test]
 fn void_host_function_pushes_no_value() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let mut host = core::mem::MaybeUninit::<spacewasm_host_t>::uninit();
     assert_eq!(
@@ -1430,7 +1412,6 @@ fn void_host_function_pushes_no_value() {
 #[test]
 fn error_paths() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     // max_modules > 256 -> ERR_VEC_TOO_LONG. This check runs *before* the host
     // vector is read, so the caller still owns it and must destroy it — see the
@@ -1507,7 +1488,6 @@ fn error_paths() {
 #[test]
 fn null_arg_handling() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -2125,7 +2105,6 @@ fn valtype_conversions_both_directions() {
 #[test]
 fn trap_is_reported() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -2157,7 +2136,6 @@ fn trap_is_reported() {
 #[test]
 fn trap_records_pc_and_returns_to_idle() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -2215,7 +2193,6 @@ fn trap_records_pc_and_returns_to_idle() {
 #[test]
 fn module_with_start_runs() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -2297,7 +2274,6 @@ fn module_with_start_runs() {
 #[test]
 fn no_start_module_reports_none() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -2320,7 +2296,6 @@ fn no_start_module_reports_none() {
 #[test]
 fn run_slices_out_of_fuel_then_resumes() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -2378,7 +2353,6 @@ fn run_slices_out_of_fuel_then_resumes() {
 #[test]
 fn reset_abandons_in_progress_call() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -2452,7 +2426,6 @@ fn reset_abandons_in_progress_call() {
 #[test]
 fn table_import_after_call() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 3, 256);
     let alloc = new_guest_allocator();
@@ -2522,7 +2495,6 @@ fn table_import_after_call() {
 #[test]
 fn resume_without_pause_is_wrong_state() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -2565,7 +2537,6 @@ fn resume_without_pause_is_wrong_state() {
 #[test]
 fn run_out_trap_output_path() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -2763,7 +2734,6 @@ fn backtrace_of(store: *const CEngine) -> (spacewasm_status_t, std::vec::Vec<u32
 #[test]
 fn backtrace_through_host_call_and_trap() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let mut host = core::mem::MaybeUninit::<spacewasm_host_t>::uninit();
     assert_eq!(
@@ -2899,7 +2869,6 @@ fn backtrace_through_host_call_and_trap() {
 #[test]
 fn host_memory_accessors() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let mut host = core::mem::MaybeUninit::<spacewasm_host_t>::uninit();
     assert_eq!(
@@ -2967,7 +2936,6 @@ fn host_memory_accessors() {
 #[test]
 fn store_with_null_host() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     // A NULL host makes a store with no host modules.
     let mut store: *mut CEngine = core::ptr::null_mut();
@@ -2995,7 +2963,6 @@ fn store_with_null_host() {
 #[test]
 fn invoke_and_result_error_paths() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -3057,7 +3024,6 @@ fn invoke_and_result_error_paths() {
 #[test]
 fn store_new_null_out_and_host_destroy() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     // NULL out_store pointer is rejected up front (does not consume the host).
     let mut host = core::mem::MaybeUninit::<spacewasm_host_t>::uninit();
@@ -3080,7 +3046,6 @@ fn store_new_null_out_and_host_destroy() {
 #[test]
 fn add_host_function_not_found_module() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let mut host = core::mem::MaybeUninit::<spacewasm_host_t>::uninit();
     assert_eq!(
@@ -3128,7 +3093,6 @@ fn add_host_function_not_found_module() {
 #[test]
 fn add_host_function_signature_errors() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let mut host = core::mem::MaybeUninit::<spacewasm_host_t>::uninit();
     assert_eq!(
@@ -3232,26 +3196,8 @@ fn allocator_new_rejects_null_callbacks() {
 }
 
 #[test]
-fn set_global_allocator_rejects_null() {
-    let _guard = ALLOC_LOCK.lock().unwrap();
-    // A null callback is rejected with the "null callback" code, leaving any
-    // previously installed allocator in place.
-    assert_eq!(
-        crate::spacewasm_set_global_allocator(None, Some(global_dealloc), core::ptr::null_mut()),
-        crate::spacewasm_status_t::SPACEWASM_ERR_BAD_ARG
-    );
-    assert_eq!(
-        crate::spacewasm_set_global_allocator(Some(global_alloc), None, core::ptr::null_mut()),
-        crate::spacewasm_status_t::SPACEWASM_ERR_BAD_ARG
-    );
-    // Re-establish the valid allocator for any subsequent tests.
-    ensure_global_allocator();
-}
-
-#[test]
 fn start_function_traps() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -3305,7 +3251,6 @@ fn start_function_traps() {
 #[test]
 fn engine_rejects_out_of_range_module() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let store = new_store(1024, 1, 256);
     let alloc = new_guest_allocator();
@@ -3366,7 +3311,6 @@ static PAUSE_I32_WASM: &[u8] = &[
 #[test]
 fn pause_and_resume_no_value() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let mut host = core::mem::MaybeUninit::<spacewasm_host_t>::uninit();
     assert_eq!(
@@ -3449,7 +3393,6 @@ fn pause_and_resume_no_value() {
 #[test]
 fn pause_and_resume_with_value() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let mut host = core::mem::MaybeUninit::<spacewasm_host_t>::uninit();
     assert_eq!(
@@ -3560,7 +3503,6 @@ fn pause_and_resume_with_value() {
 #[test]
 fn resume_with_wrong_type_is_retryable() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let mut host = core::mem::MaybeUninit::<spacewasm_host_t>::uninit();
     assert_eq!(
@@ -3691,7 +3633,6 @@ fn load_with_decoder(decoder: spacewasm_decoder_stack_t) -> spacewasm_status_t {
 #[test]
 fn decoder_stack_bounds_are_caller_supplied() {
     let _guard = ALLOC_LOCK.lock().unwrap();
-    ensure_global_allocator();
 
     let mut frames = [const { core::mem::MaybeUninit::<spacewasm_control_frame_t>::uninit() }; 1];
     let mut operands = [const { core::mem::MaybeUninit::<spacewasm_operand_t>::uninit() }; 2];

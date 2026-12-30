@@ -6,6 +6,7 @@
  * tests/c_abi.rs against the staticlib + header.
  */
 #include "spacewasm.h"
+#include "spacewasm_staticlib.h"
 
 #include <stdint.h>
 #include <stdio.h>
