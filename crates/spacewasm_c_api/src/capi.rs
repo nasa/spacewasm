@@ -1021,11 +1021,11 @@ pub unsafe extern "C" fn spacewasm_mem_from_module(
     let Some(cengine) = (unsafe { engine.as_mut() }) else {
         return status::SPACEWASM_ERR_NULL_ARG;
     };
-    if module_idx as usize >= cengine.engine.store.modules().len() {
-        return status::SPACEWASM_ERR_NOT_FOUND;
-    }
     if out_memory.is_null() {
         return status::SPACEWASM_ERR_NULL_ARG;
+    }
+    if module_idx as usize >= cengine.engine.store.modules().len() {
+        return status::SPACEWASM_ERR_NOT_FOUND;
     }
 
     unsafe {

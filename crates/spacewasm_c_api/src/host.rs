@@ -16,9 +16,6 @@ pub struct SpacewasmStore;
 
 impl SpacewasmStore {
     /// Re-derive the borrowed store from an opaque store pointer.
-    ///
-    /// # Safety
-    /// `ptr` must be a store pointer from the trampoline for an in-progress call.
     pub(crate) unsafe fn store<'a>(ptr: *const SpacewasmStore) -> Option<&'a Store> {
         if ptr.is_null() {
             None
