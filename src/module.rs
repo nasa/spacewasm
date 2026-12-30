@@ -1,5 +1,7 @@
 use crate::*;
 
+pub const MAX_LINEAR_MEMORIES: usize = 10;
+
 #[derive(Debug)]
 pub enum MemoryKind {
     Owned(Rc<Memory>),
@@ -135,7 +137,7 @@ impl Module {
             types: Vec::zero().into(),
             functions: Vec::zero().into(),
             table: None,
-            memories: Box::new(Vec::new(10)?)?,
+            memories: Box::new(Vec::new(MAX_LINEAR_MEMORIES)?)?,
             globals: Vec::zero().into(),
             imports: Vec::zero().into(),
             exports: Vec::zero().into(),
