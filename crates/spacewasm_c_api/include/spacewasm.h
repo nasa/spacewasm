@@ -10,24 +10,6 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#if !defined(SPACEWASM_NORETURN) && defined(__has_c_attribute)
-#  if __has_c_attribute(noreturn)
-#    define SPACEWASM_NORETURN [[noreturn]] /* Standard C23 attribute */
-#  endif
-#endif
-
-#if !defined(SPACEWASM_NORETURN)
-#  if defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
-#    define SPACEWASM_NORETURN _Noreturn /* Standard C11 keyword */
-#  elif defined(__GNUC__) || defined(__clang__)
-#    define SPACEWASM_NORETURN __attribute__((noreturn)) /* GCC / Clang extension */
-#  elif defined(_MSC_VER)
-#    define SPACEWASM_NORETURN __declspec(noreturn) /* MSVC extension */
-#  else
-#    define SPACEWASM_NORETURN /* Fallback: do nothing on unsupported compilers */
-#  endif
-#endif
-
 /*
  Operation status returned by most `spacewasm_*` functions.
  [`spacewasm_status_t::SPACEWASM_OK`] (0) means success.
@@ -482,19 +464,6 @@ typedef struct spacewasm_compiler_options_t {
     size_t max_code_pages;
 } spacewasm_compiler_options_t;
 
-/*
- Allocate `size` bytes aligned to `align`. Return NULL on failure. Per page allocation.
- */
-typedef uint8_t *(*spacewasm_global_alloc_fn_t)(void *userdata, size_t size, size_t align);
-
-/*
- Free the `size`-byte allocation at `ptr` (alignment `align`). Per page deallocation.
- */
-typedef void (*spacewasm_global_dealloc_fn_t)(void *userdata,
-                                              uint8_t *ptr,
-                                              size_t size,
-                                              size_t align);
-
 
 
 #ifdef __cplusplus
@@ -818,37 +787,6 @@ spacewasm_status_t spacewasm_mem_write(const struct spacewasm_memory_t *memory,
  `memory` must be live; `out_pages` valid.
  */
 spacewasm_status_t spacewasm_mem_size(const struct spacewasm_memory_t *memory, uint32_t *out_pages);
-
-/*
- Handle a spacewasm Rust panic. This function should not return
-
- # Arguments
-
- * `filename`: Filename where panic occurred (not null terminated)
- * `filename_len`: Length of filename (could be 0)
- * `line`: Line number where panic occured
- * `msg`: Panic message if it could be extracted (not null terminated)
- * `len`: Length of panic message (zero if empty)
-
- returns: !
- */
-SPACEWASM_NORETURN extern void spacewasm_panic(const uint8_t *filename,
-                            size_t filename_len,
-                            uint32_t line,
-                            const uint8_t *msg,
-                            size_t len);
-
-/*
- Install the process-wide heap allocator backing the interpreter.
- `alloc`/`dealloc` are called at *page* granularity.
-
- # Safety
- `alloc`/`dealloc` must remain valid for the lifetime of the process and
- honor the requested size/alignment. `userdata` must outlive all allocations.
- */
-spacewasm_status_t spacewasm_set_global_allocator(spacewasm_global_alloc_fn_t alloc,
-                                                  spacewasm_global_dealloc_fn_t dealloc,
-                                                  void *userdata);
 
 #ifdef __cplusplus
 }  // extern "C"

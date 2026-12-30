@@ -52,7 +52,7 @@ help:
 	@echo "  make trace-wasm WASM=output.wasm LIMIT=50"
 	@echo ""
 	@echo "C API:"
-	@echo "  make gen-header                    Regenerate crates/spacewasm_c_api/include/spacewasm.h with cbindgen"
+	@echo "  make gen-header                    Regenerate the C headers (spacewasm.h, spacewasm_staticlib.h) with cbindgen"
 	@echo ""
 	@echo "Utilities:"
 	@echo "  make clean-artifacts               Delete all fuzzer artifacts"
@@ -146,11 +146,12 @@ trace-wasm-debug:
 	fi
 	RUSTFLAGS="-Zsanitizer=address" cargo run --target $(SPACEWASM_TARGET) -p spacewasm_tools --features strict-assertions --bin spacewasm -- trace $(WASM) --limit $(or $(LIMIT),200)
 
-# Regenerate the C API header from the Rust source with cbindgen. The header is
-# written as a side effect of building spacewasm_c_api with the `codegen` feature.
+# Regenerate the C headers from the Rust source with cbindgen. They are written
+# as a side effect of building spacewasm_c_staticlib with the `codegen` feature.
 gen-header:
-	cargo build -p spacewasm_c_api --features codegen
+	cargo build -p spacewasm_c_staticlib --features codegen
 	@echo "Regenerated crates/spacewasm_c_api/include/spacewasm.h"
+	@echo "Regenerated crates/spacewasm_c_staticlib/include/spacewasm_staticlib.h"
 
 # Clean fuzzer artifacts
 clean-artifacts:
