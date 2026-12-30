@@ -171,7 +171,7 @@ impl Module {
 pub struct MemArg {
     pub align: u32,
     pub offset: u32,
-    pub memidx: u32
+    pub memidx: u16
 }
 
 impl MemArg {
@@ -182,10 +182,13 @@ impl MemArg {
         if align & 0x40 > 0 {
             align = align & !0x40;
             memidx = wasm.read_u32()?;
+            if memidx as usize >= MAX_LINEAR_MEMORIES {
+                return Err(ValidationError::InvalidMemIndex)
+            }
         }
 
         let offset = wasm.read_u32()?;
-        Ok(MemArg { align, offset, memidx })
+        Ok(MemArg { align, offset, memidx: memidx as u16 })
     }
 }
 
@@ -308,12 +311,12 @@ impl<'wasm> Reader<'wasm> {
 
                 // Memory instructions - size/grow
                 MEMORY_SIZE => {
-                    self.expect_u8(0x00)?;
-                    visitor.memory_size(state)?;
+                    let i = self.read_i32()?;
+                    visitor.memory_size(i, state)?;
                 }
                 MEMORY_GROW => {
-                    self.expect_u8(0x00)?;
-                    visitor.memory_grow(state)?;
+                    let i = self.read_i32()?;
+                    visitor.memory_grow(i, state)?;
                 }
 
                 // Numeric instructions - const

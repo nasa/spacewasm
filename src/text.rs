@@ -1177,12 +1177,13 @@ impl<'a> TextBuilder<'a> {
         }
     }
 
-    /// Emit a memory instruction with alignment and offset operands.
+    /// Emit a memory instruction with alignment, memidx, and offset operands.
     ///
-    /// Format: `[opcode:8][align:8]` `[offset_lo:16]` `[offset_hi:16]` (3 words)
+    /// Format: `[opcode:8][align:8]` `[memidx:16]` `[offset_lo:16]` `[offset_hi:16]` (4 words)
     ///
     /// Memory instructions (load/store) use this encoding to specify:
     /// - `align`: alignment exponent (must fit in 8 bits)
+    /// - `memidx`: memory index
     /// - `offset`: 32-bit memory offset
     pub(crate) fn instr_mem(&mut self, op: u8, m: MemArg) -> Result<(), ValidationError> {
         // Check if the alignment exponent can fit into 8-bits
@@ -1190,6 +1191,7 @@ impl<'a> TextBuilder<'a> {
             Err(ValidationError::MemAlignTooLarge)
         } else {
             self.instr_imm_8(op, m.align as u8)?;
+            self.code.push((m.memidx) as u16)?;
             self.code.push((m.offset & 0xFFFF) as u16)?;
             self.code.push(((m.offset >> 16) & 0xFFFF) as u16)?;
             Ok(())

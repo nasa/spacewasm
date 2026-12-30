@@ -112,11 +112,13 @@ impl IrReader {
             // An instruction with a MemArg operand
             ($name:ident, MemArg) => {{
                 let align = imm;
+                let memidx = IrReader::read_u32(code, pc) as u16;
                 let offset = IrReader::read_u32(code, pc);
                 visitor.$name(
                     MemArg {
                         align: align as u32,
                         offset,
+                        memidx
                     },
                     state,
                 )?;
@@ -285,8 +287,22 @@ impl IrReader {
             I64_STORE32 => instruction!(i64_store32, MemArg),
 
             // Memory instructions - size/grow
-            MEMORY_SIZE => instruction!(memory_size),
-            MEMORY_GROW => instruction!(memory_grow),
+            MEMORY_GROW => {
+                let n = if imm == 0xFF {
+                    IrReader::read_u32(code, pc)
+                } else {
+                    imm as u32
+                };
+                visitor.memory_grow(n as i32, state)?;
+            }
+            MEMORY_SIZE => {
+                let n = if imm == 0xFF {
+                    IrReader::read_u32(code, pc)
+                } else {
+                    imm as u32
+                };
+                visitor.memory_size(n as i32, state)?;
+            }
 
             // Numeric instructions - const
             I32_CONST => {

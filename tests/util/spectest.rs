@@ -642,12 +642,7 @@ fn clone_module(module: &Module) -> Module {
                 )))
             }
         },
-        memory: match &module.memory {
-            None => None,
-            Some(MemoryKind::Import(r)) => Some(MemoryKind::Import(*r)),
-            Some(MemoryKind::ImportHost(r)) => Some(MemoryKind::ImportHost(*r)),
-            Some(MemoryKind::Owned(r)) => Some(MemoryKind::Owned(clone_memory(r))),
-        },
+        memories: module.memories.clo,
         globals: module.globals.clone(),
         imports: module.imports.clone(),
         exports: module.exports.clone(),

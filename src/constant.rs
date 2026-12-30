@@ -79,8 +79,8 @@ impl<'a> BaseVisitor for ConstantCompiler<'a> {
     invalid_constant_fn!(i64_store32, m: MemArg);
 
     // Memory instructions - size/grow
-    invalid_constant_fn!(memory_size);
-    invalid_constant_fn!(memory_grow);
+    invalid_constant_fn!(memory_size, i: i32);
+    invalid_constant_fn!(memory_grow, i: i32);
 
     // Numeric instructions - const
     fn i32_const(&self, n: i32, state: &mut Self::State) -> Result<(), Self::Error> {
