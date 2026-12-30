@@ -1057,7 +1057,14 @@ pub unsafe extern "C" fn spacewasm_mem_read(
     if cmemory.module_idx as usize >= store.modules().len() {
         return status::SPACEWASM_ERR_NOT_FOUND;
     }
-    unsafe { host::mem_read(store.get_memory(ModuleRef(cmemory.module_idx as u8)), addr, dst, len) }
+    unsafe {
+        host::mem_read(
+            store.get_memory(ModuleRef(cmemory.module_idx as u8)),
+            addr,
+            dst,
+            len,
+        )
+    }
 }
 
 /// Write `len` bytes from `src` to guest memory at `addr`, from a host function.
@@ -1071,7 +1078,7 @@ pub unsafe extern "C" fn spacewasm_mem_write(
     src: *const u8,
     len: usize,
 ) -> spacewasm_status_t {
-    let Some(cmemory) = (unsafe {  memory.as_ref() }) else {
+    let Some(cmemory) = (unsafe { memory.as_ref() }) else {
         return status::SPACEWASM_ERR_NULL_ARG;
     };
     let Some(store) = (unsafe { SpacewasmStore::store(cmemory.store) }) else {
@@ -1080,7 +1087,14 @@ pub unsafe extern "C" fn spacewasm_mem_write(
     if cmemory.module_idx as usize >= store.modules().len() {
         return status::SPACEWASM_ERR_NOT_FOUND;
     }
-    unsafe { host::mem_write(store.get_memory(ModuleRef(cmemory.module_idx as u8)), addr, src, len) }
+    unsafe {
+        host::mem_write(
+            store.get_memory(ModuleRef(cmemory.module_idx as u8)),
+            addr,
+            src,
+            len,
+        )
+    }
 }
 
 /// Write the guest memory size in pages to `out_pages`, from a host function.
@@ -1101,5 +1115,10 @@ pub unsafe extern "C" fn spacewasm_mem_size(
     if cmemory.module_idx as usize >= store.modules().len() {
         return status::SPACEWASM_ERR_NOT_FOUND;
     }
-    unsafe { host::mem_size(store.get_memory(ModuleRef(cmemory.module_idx as u8)), out_pages) }
+    unsafe {
+        host::mem_size(
+            store.get_memory(ModuleRef(cmemory.module_idx as u8)),
+            out_pages,
+        )
+    }
 }

@@ -2960,7 +2960,7 @@ fn host_memory_accessors() {
 
     let mut memory = spacewasm_memory_t {
         store: core::ptr::null_mut(),
-        module_idx: u32::MAX
+        module_idx: u32::MAX,
     };
     assert_eq!(
         unsafe { spacewasm_mem_from_module(core::ptr::null_mut(), idx, &mut memory) },
