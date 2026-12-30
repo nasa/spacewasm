@@ -3,7 +3,7 @@ use crate::*;
 #[derive(Debug)]
 pub enum MemoryKind {
     Owned(Rc<Memory>),
-    Import(ModuleRef),
+    Import(MemRef),
     ImportHost(HostRef),
 }
 
@@ -30,7 +30,7 @@ pub struct Module {
     pub types: Box<[FuncType]>,
     pub functions: Box<[Func]>,
     pub table: Option<TableKind>,
-    pub memories: Box<[MemoryKind]>,
+    pub memories: Box<Vec<MemoryKind>>,
     pub globals: Box<[Global]>,
     pub imports: Box<[Import]>,
     pub exports: Box<[Export]>,
@@ -135,7 +135,7 @@ impl Module {
             types: Vec::zero().into(),
             functions: Vec::zero().into(),
             table: None,
-            memory: Vec::zero().into(),
+            memories: Box::new(Vec::new(10)?)?,
             globals: Vec::zero().into(),
             imports: Vec::zero().into(),
             exports: Vec::zero().into(),
@@ -230,32 +230,24 @@ impl Module {
                 // We need to resolve some imports into the module (i.e. memory and table)
                 for import in &self.imports {
                     match import {
-                        crate::Import::Memory { module, .. } => {
-                            if self.memory.is_some() {
-                                return Err(ValidationError::MultipleMemories);
-                            }
-
+                        crate::Import::Memory { module, index, .. } => {
                             // The import should have already validated with linkage
                             // We can make the assertion here
                             let Some(MemoryKind::Owned(_)) =
-                                &store.modules()[module.0 as usize].memory
+                                &store.modules()[module.0 as usize].memories.get(*index as usize)
                             else {
                                 unreachable!()
                             };
 
-                            self.memory = Some(MemoryKind::Import(*module));
+                            self.memories.push(MemoryKind::Import(MemRef { module: *module, index: *index }));
                         }
                         crate::Import::HostMemory { module, index } => {
-                            if self.memory.is_some() {
-                                return Err(ValidationError::MultipleMemories);
-                            }
-
                             // Make sure this module actually defines a memory
                             let _ = &store.host_modules()[module.0 as usize].memory
                                 [*index as usize]
                                 .value;
 
-                            self.memory = Some(MemoryKind::ImportHost(HostRef {
+                            self.memories.push(MemoryKind::ImportHost(HostRef {
                                 module: *module,
                                 index: *index,
                             }))
@@ -302,7 +294,10 @@ impl Module {
                 self.table = TableSection::read(wasm)?;
             }
             Memory => {
-                self.memories = MemorySection::read(wasm, allocator)?.into();
+                let defined_memories = MemorySection::read(wasm, allocator)?;
+                for mem in defined_memories {
+                    self.memories.push(mem);
+                }
             }
             Global => {
                 self.globals = GlobalSection::read(wasm, store, self)?.into();
@@ -783,9 +778,7 @@ impl Export {
                 }
             }
             ExportDesc::Mem(i) => {
-                if i.0 != 0 {
-                    return Err(ValidationError::InvalidMemIndex);
-                } else if module.memory.is_none() {
+                if i.0 as usize >= module.memories.len() {
                     return Err(ValidationError::MemoryNotDefined);
                 }
             }
@@ -962,10 +955,10 @@ pub struct Data;
 
 impl Module {
     pub(crate) fn check_memory_defined(&self) -> Result<(), ValidationError> {
-        if self.memory.is_none() {
-            Err(ValidationError::MemoryNotDefined)
-        } else {
+        if self.memories.len() > 0 {
             Ok(())
+        } else {
+            Err(ValidationError::MemoryNotDefined)
         }
     }
 }
@@ -975,37 +968,51 @@ impl Data {
         wasm: &mut Reader,
         store: &Store,
         module: &Module,
-        memory: &Rc<Memory>,
     ) -> Result<(), ValidationError> {
         let mem = MemIdx::read(wasm)?;
-        if mem.0 != 0 {
+        if mem.0 as usize >= module.memories.len() {
             return Err(ValidationError::InvalidMemIndex);
         }
 
-        // Make sure we actually defined a linear memory for this module
-        module.check_memory_defined()?;
+        if let Some(memory) = module.memories.get(mem.0 as usize) {
+            let memory = match memory {
+                MemoryKind::Owned(memory) => memory,
+                MemoryKind::Import(i) => {
+                    let Some(MemoryKind::Owned(memory)) = &store.modules()[i.module.0 as usize].memories.get(i.index as usize)
+                    else {
+                        unreachable!()
+                    };
 
-        let offset = match Expr::read_constant(wasm, store, module)? {
-            Value::I32(i) => i as u32,
-            _ => return Err(ValidationError::InvalidMemOffsetType),
-        };
+                    memory
+                }
+                MemoryKind::ImportHost(i) => {
+                    &store.host_modules()[i.module.0 as usize].memory[i.index as usize].value
+                }
+            };
+            let offset = match Expr::read_constant(wasm, store, module)? {
+                Value::I32(i) => i as u32,
+                _ => return Err(ValidationError::InvalidMemOffsetType),
+            };
 
-        // Read the data onto the linear memory
-        // Note! This is a deviation from the Wasm specification, technically we
-        // should be reading into a separate buffer and only populating the linear memory
-        // _after_ the full module validates. This is sound because any load failure
-        // invalidates the engine (see `Module::new`).
-        let len = wasm.read_u32()?;
-        for i in 0..len {
-            memory.store_u8(Memory::effective_address(offset, i)?, wasm.read_u8()?)?;
+            // Read the data onto the linear memory
+            // Note! This is a deviation from the Wasm specification, technically we
+            // should be reading into a separate buffer and only populating the linear memory
+            // _after_ the full module validates. This is sound because any load failure
+            // invalidates the engine (see `Module::new`).
+            let len = wasm.read_u32()?;
+            for i in 0..len {
+                memory.store_u8(Memory::effective_address(offset, i)?, wasm.read_u8()?)?;
+            }
+
+            if len == 0 {
+                // Make sure the data offset is in-range
+                memory.store(offset as usize, &[])?;
+            }
+
+            Ok(())
+        } else {
+            Err(ValidationError::MemoryNotDefined)
         }
-
-        if len == 0 {
-            // Make sure the data offset is in-range
-            memory.store(offset as usize, &[])?;
-        }
-
-        Ok(())
     }
 }
 
@@ -1017,26 +1024,10 @@ impl DataSection {
             return Ok(());
         }
 
-        if let Some(memory) = &module.memory {
-            let memory = match memory {
-                MemoryKind::Owned(memory) => memory,
-                MemoryKind::Import(i) => {
-                    let Some(MemoryKind::Owned(memory)) = &store.modules()[i.0 as usize].memory
-                    else {
-                        unreachable!()
-                    };
-
-                    memory
-                }
-                MemoryKind::ImportHost(i) => {
-                    &store.host_modules()[i.module.0 as usize].memory[i.index as usize].value
-                }
-            };
-
+        if module.memories.len() > 0 {
             for _ in 0..len {
-                Data::read(wasm, store, module, memory)?;
+                Data::read(wasm, store, module)?;
             }
-
             Ok(())
         } else {
             Err(ValidationError::MemoryNotDefined)
