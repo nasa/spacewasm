@@ -296,10 +296,7 @@ impl Module {
                 self.table = TableSection::read(wasm)?;
             }
             Memory => {
-                let defined_memories = MemorySection::read(wasm, allocator)?;
-                for mem in defined_memories {
-                    self.memories.push(mem);
-                }
+                MemorySection::read(wasm, &mut self.memories, allocator)?;
             }
             Global => {
                 self.globals = GlobalSection::read(wasm, store, self)?.into();
@@ -648,18 +645,18 @@ pub struct MemorySection;
 impl MemorySection {
     pub fn read(
         wasm: &mut Reader,
+        memories: &mut Vec<MemoryKind>,
         allocator: Rc<dyn WasmMemoryAllocator>,
-    ) -> Result<Vec<MemoryKind>, ValidationError> {
+    ) -> Result<(), ValidationError> {
         let len = wasm.read_u32()?;
-        let mut out: Vec<MemoryKind> = Vec::new(len as usize)?;
         for _ in 0..len {
             let ty = MemType::read(wasm)?;
             let memory = Memory::new(ty, allocator.clone())
                 .map_err(|_| ValidationError::GuestMemoryAllocationFailure)?;
-            out.push(MemoryKind::Owned(Rc::new(memory)?));
+            memories.push(MemoryKind::Owned(Rc::new(memory)?));
         }
 
-        Ok(out)
+        Ok(())
     }
 }
 

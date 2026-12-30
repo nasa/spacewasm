@@ -112,7 +112,7 @@ impl IrReader {
             // An instruction with a MemArg operand
             ($name:ident, MemArg) => {{
                 let align = imm;
-                let memidx = IrReader::read_u32(code, pc) as u16;
+                let memidx = IrReader::read(code, pc) as u16;
                 let offset = IrReader::read_u32(code, pc);
                 visitor.$name(
                     MemArg {
