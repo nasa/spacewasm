@@ -626,6 +626,17 @@ fn clone_memory(memory: &Memory) -> spacewasm::Rc<Memory> {
 fn clone_module(module: &Module) -> Module {
     use spacewasm::{MemoryKind, TableKind};
 
+    let mut module_memories: spacewasm::Vec<MemoryKind>= spacewasm::Vec::new(module.memories.len()).unwrap();
+    
+    for mem in module.memories.iter() {
+        let cloned = match mem {
+            MemoryKind::Import(r) => MemoryKind::Import(*r),
+            MemoryKind::ImportHost(r) => MemoryKind::ImportHost(*r),
+            MemoryKind::Owned(r) => MemoryKind::Owned(clone_memory(r))
+        };
+        module_memories.push(cloned);
+    }
+
     Module {
         name: module.name.clone(),
         types: module.types.clone(),
@@ -642,7 +653,7 @@ fn clone_module(module: &Module) -> Module {
                 )))
             }
         },
-        memories: module.memories.clo,
+        memories: spacewasm::Box::new(module_memories).unwrap(),
         globals: module.globals.clone(),
         imports: module.imports.clone(),
         exports: module.exports.clone(),

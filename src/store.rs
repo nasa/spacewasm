@@ -6,7 +6,6 @@ use crate::*;
 pub struct Store {
     modules: Vec<Module>,
     host_modules: Vec<HostModule>,
-    zero_memory: Rc<Memory>,
     zero_table: Rc<[TableElement]>,
 }
 
