@@ -16,8 +16,8 @@ exclude = ["JumpTarget"]
 
 [export.rename]
 "CAllocator" = "spacewasm_allocator_t"
-"SpacewasmCaller" = "spacewasm_caller_t"
 "CEngine" = "spacewasm_t"
+"SpacewasmStore" = "spacewasm_store_t"
 "HostModule" = "spacewasm_host_module_t"
 
 [parse]
