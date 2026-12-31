@@ -373,8 +373,10 @@ impl Store {
                                     // Inherit this import from the chain
                                     // This import should already be resolved to a module with
                                     // an owned memory.
-                                    let Some(MemoryKind::Owned(memory)) =
-                                        &self.modules()[i.module.0 as usize].memories.get(i.index as usize)
+                                    let Some(MemoryKind::Owned(memory)) = &self.modules()
+                                        [i.module.0 as usize]
+                                        .memories
+                                        .get(i.index as usize)
                                     else {
                                         unreachable!()
                                     };

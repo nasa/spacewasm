@@ -118,7 +118,7 @@ impl IrReader {
                     MemArg {
                         align: align as u32,
                         offset,
-                        memidx
+                        memidx,
                     },
                     state,
                 )?;

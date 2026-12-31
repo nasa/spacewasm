@@ -171,7 +171,7 @@ impl Module {
 pub struct MemArg {
     pub align: u32,
     pub offset: u32,
-    pub memidx: u16
+    pub memidx: u16,
 }
 
 impl MemArg {
@@ -183,12 +183,16 @@ impl MemArg {
             align = align & !0x40;
             memidx = wasm.read_u32()?;
             if memidx as usize >= MAX_LINEAR_MEMORIES {
-                return Err(ValidationError::InvalidMemIndex)
+                return Err(ValidationError::InvalidMemIndex);
             }
         }
 
         let offset = wasm.read_u32()?;
-        Ok(MemArg { align, offset, memidx: memidx as u16 })
+        Ok(MemArg {
+            align,
+            offset,
+            memidx: memidx as u16,
+        })
     }
 }
 

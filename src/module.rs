@@ -235,13 +235,17 @@ impl Module {
                         crate::Import::Memory { module, index, .. } => {
                             // The import should have already validated with linkage
                             // We can make the assertion here
-                            let Some(MemoryKind::Owned(_)) =
-                                &store.modules()[module.0 as usize].memories.get(*index as usize)
+                            let Some(MemoryKind::Owned(_)) = &store.modules()[module.0 as usize]
+                                .memories
+                                .get(*index as usize)
                             else {
                                 unreachable!()
                             };
 
-                            self.memories.push(MemoryKind::Import(MemRef { module: *module, index: *index }));
+                            self.memories.push(MemoryKind::Import(MemRef {
+                                module: *module,
+                                index: *index,
+                            }));
                         }
                         crate::Import::HostMemory { module, index } => {
                             // Make sure this module actually defines a memory
@@ -963,11 +967,7 @@ impl Module {
 }
 
 impl Data {
-    pub fn read(
-        wasm: &mut Reader,
-        store: &Store,
-        module: &Module,
-    ) -> Result<(), ValidationError> {
+    pub fn read(wasm: &mut Reader, store: &Store, module: &Module) -> Result<(), ValidationError> {
         let mem = MemIdx::read(wasm)?;
         if mem.0 as usize >= module.memories.len() {
             return Err(ValidationError::InvalidMemIndex);
@@ -977,7 +977,9 @@ impl Data {
             let memory = match memory {
                 MemoryKind::Owned(memory) => memory,
                 MemoryKind::Import(i) => {
-                    let Some(MemoryKind::Owned(memory)) = &store.modules()[i.module.0 as usize].memories.get(i.index as usize)
+                    let Some(MemoryKind::Owned(memory)) = &store.modules()[i.module.0 as usize]
+                        .memories
+                        .get(i.index as usize)
                     else {
                         unreachable!()
                     };

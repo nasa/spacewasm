@@ -62,21 +62,27 @@ impl Store {
     }
 
     pub fn get_memory(&self, mem_ref: MemRef) -> Option<&Rc<Memory>> {
-        match &self.modules[mem_ref.module.0 as usize].memories.get(mem_ref.index as usize) {
+        match &self.modules[mem_ref.module.0 as usize]
+            .memories
+            .get(mem_ref.index as usize)
+        {
             None => None,
             Some(MemoryKind::Owned(mem)) => Some(mem),
             Some(MemoryKind::Import(import_mem_ref)) => {
                 let r = import_mem_ref.module.0 as usize;
-                let Some(MemoryKind::Owned(mem)) = &self.modules[r].memories.get(import_mem_ref.index as usize) else {
+                let Some(MemoryKind::Owned(mem)) =
+                    &self.modules[r].memories.get(import_mem_ref.index as usize)
+                else {
                     unreachable!()
                 };
 
                 Some(mem)
             }
-            Some(MemoryKind::ImportHost(host_import)) => {
-                Some(&self.host_modules[host_import.module.0 as usize].memory[host_import.index as usize]
-                    .value)
-            }
+            Some(MemoryKind::ImportHost(host_import)) => Some(
+                &self.host_modules[host_import.module.0 as usize].memory
+                    [host_import.index as usize]
+                    .value,
+            ),
         }
     }
 
@@ -102,10 +108,15 @@ impl Store {
 
     /// A module's linear memory.
     pub fn get_memory_mut(&mut self, mem_ref: MemRef) -> Option<&mut Rc<Memory>> {
-        match self.modules[mem_ref.module.0 as usize].memories.get(mem_ref.index as usize) {
+        match self.modules[mem_ref.module.0 as usize]
+            .memories
+            .get(mem_ref.index as usize)
+        {
             None => None,
             Some(MemoryKind::Owned(_)) => {
-                let Some(MemoryKind::Owned(mem)) = self.modules[mem_ref.module.0 as usize].memories.get_mut(mem_ref.index as usize)
+                let Some(MemoryKind::Owned(mem)) = self.modules[mem_ref.module.0 as usize]
+                    .memories
+                    .get_mut(mem_ref.index as usize)
                 else {
                     unreachable!()
                 };
@@ -114,7 +125,8 @@ impl Store {
             Some(MemoryKind::Import(import_mem_ref)) => {
                 let r = import_mem_ref.module.0 as usize;
                 let idx = import_mem_ref.index;
-                let Some(MemoryKind::Owned(mem)) = self.modules[r].memories.get_mut(idx as usize) else {
+                let Some(MemoryKind::Owned(mem)) = self.modules[r].memories.get_mut(idx as usize)
+                else {
                     unreachable!()
                 };
 

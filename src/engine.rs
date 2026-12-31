@@ -1,4 +1,7 @@
-use crate::{JumpTarget, MAX_LINEAR_MEMORIES, Memory, ModuleRef, RawValue, Rc, ResultType, Stack, Store, TableElement};
+use crate::{
+    JumpTarget, MAX_LINEAR_MEMORIES, Memory, ModuleRef, RawValue, Rc, ResultType, Stack, Store,
+    TableElement,
+};
 
 /// The Wasm engine holds the state of the interpreter and the WebAssembly store
 pub struct Engine {
