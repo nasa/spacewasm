@@ -626,6 +626,18 @@ fn clone_memory(memory: &Memory) -> spacewasm::Rc<Memory> {
 fn clone_module(module: &Module) -> Module {
     use spacewasm::{MemoryKind, TableKind};
 
+    let mut module_memories: spacewasm::Vec<MemoryKind> =
+        spacewasm::Vec::new(module.memories.len()).unwrap();
+
+    for mem in module.memories.iter() {
+        let cloned = match mem {
+            MemoryKind::Import(r) => MemoryKind::Import(*r),
+            MemoryKind::ImportHost(r) => MemoryKind::ImportHost(*r),
+            MemoryKind::Owned(r) => MemoryKind::Owned(clone_memory(r)),
+        };
+        module_memories.push(cloned);
+    }
+
     Module {
         name: module.name.clone(),
         types: module.types.clone(),
@@ -642,12 +654,7 @@ fn clone_module(module: &Module) -> Module {
                 )))
             }
         },
-        memory: match &module.memory {
-            None => None,
-            Some(MemoryKind::Import(r)) => Some(MemoryKind::Import(*r)),
-            Some(MemoryKind::ImportHost(r)) => Some(MemoryKind::ImportHost(*r)),
-            Some(MemoryKind::Owned(r)) => Some(MemoryKind::Owned(clone_memory(r))),
-        },
+        memories: spacewasm::Box::new(module_memories).unwrap(),
         globals: module.globals.clone(),
         imports: module.imports.clone(),
         exports: module.exports.clone(),
@@ -1150,6 +1157,7 @@ fn wast2json(source_wast_path: &Path, out_dir: &Path, test_filename: &str) {
     let output = ProcessCommand::new(&wast2json_bin)
         .arg(source_wast_path)
         .arg("--enable-custom-page-sizes")
+        .arg("--enable-multi-memory")
         .arg("-o")
         .arg(out_dir.join(format!("{}.json", test_filename)))
         .current_dir(out_dir)
@@ -1178,6 +1186,7 @@ pub fn convert_wast_for_miri() {
         "regression",
         "custom-page-sizes",
         "nontrapping-float-to-int",
+        "multi-memory",
     ];
 
     for subdir in wast_dirs {

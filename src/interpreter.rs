@@ -64,7 +64,13 @@ impl Engine {
             // Swap to the extern module's context
             let delta = f_ref.module.0.wrapping_sub(self.module.0) as i8;
             self.module = f_ref.module;
-            self.memory = self.store.get_memory(self.module).clone();
+            for mem_i in 0..MAX_LINEAR_MEMORIES {
+                let mem_ref = MemRef {
+                    module: ModuleRef(self.module.0),
+                    index: mem_i as u16,
+                };
+                self.memories[mem_i] = self.store.get_memory(mem_ref).cloned();
+            }
             self.table = self.store.get_table(self.module).clone();
             delta
         };
@@ -168,7 +174,13 @@ impl Engine {
 
         // Swap to the extern module's context
         self.module = f_ref.module;
-        self.memory = self.store.get_memory(self.module).clone();
+        for mem_i in 0..MAX_LINEAR_MEMORIES {
+            let mem_ref = MemRef {
+                module: ModuleRef(self.module.0),
+                index: mem_i as u16,
+            };
+            self.memories[mem_i] = self.store.get_memory(mem_ref).cloned();
+        }
         self.table = self.store.get_table(self.module).clone();
 
         // This expect should be safe because we checked for stack overflow up-front.
@@ -257,6 +269,8 @@ pub enum TrapReason {
     BadConversionToInteger,
     /// The IR decoder reached an opcode or immediate it cannot interpret
     MalformedIr,
+    /// There was a memory operation that used an invalid memory index
+    InvalidMemoryIndex,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -575,14 +589,20 @@ impl BaseVisitor for Interpreter {
 
     fn i32_load(&self, m: MemArg, state: &mut Self::State) -> Result<(), Self::Error> {
         let addr = Memory::effective_address(state.stack.read_u32(state.sp - 1), m.offset)?;
-        let val = state.memory.load_u32(addr)?;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        let val = memory.load_u32(addr)?;
         state.stack.write_u32(state.sp - 1, val);
         Ok(())
     }
 
     fn i64_load(&self, m: MemArg, state: &mut Self::State) -> Result<(), Self::Error> {
         let addr = Memory::effective_address(state.stack.read_u32(state.sp - 1), m.offset)?;
-        let val = state.memory.load_u64(addr)?;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        let val = memory.load_u64(addr)?;
         state.stack.write_u64(state.sp - 1, val);
         state.sp += 1;
         Ok(())
@@ -590,14 +610,20 @@ impl BaseVisitor for Interpreter {
 
     fn f32_load(&self, m: MemArg, state: &mut Self::State) -> Result<(), Self::Error> {
         let addr = Memory::effective_address(state.stack.read_u32(state.sp - 1), m.offset)?;
-        let val = state.memory.load_u32(addr)?;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        let val = memory.load_u32(addr)?;
         state.stack.write_u32(state.sp - 1, val);
         Ok(())
     }
 
     fn f64_load(&self, m: MemArg, state: &mut Self::State) -> Result<(), Self::Error> {
         let addr = Memory::effective_address(state.stack.read_u32(state.sp - 1), m.offset)?;
-        let val = state.memory.load_u64(addr)?;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        let val = memory.load_u64(addr)?;
         state.stack.write_u64(state.sp - 1, val);
         state.sp += 1;
         Ok(())
@@ -605,35 +631,50 @@ impl BaseVisitor for Interpreter {
 
     fn i32_load8_s(&self, m: MemArg, state: &mut Self::State) -> Result<(), Self::Error> {
         let addr = Memory::effective_address(state.stack.read_u32(state.sp - 1), m.offset)?;
-        let val = state.memory.load_u8(addr)? as i8 as i32;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        let val = memory.load_u8(addr)? as i8 as i32;
         state.stack.write_u32(state.sp - 1, val as u32);
         Ok(())
     }
 
     fn i32_load8_u(&self, m: MemArg, state: &mut Self::State) -> Result<(), Self::Error> {
         let addr = Memory::effective_address(state.stack.read_u32(state.sp - 1), m.offset)?;
-        let val = state.memory.load_u8(addr)? as u32;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        let val = memory.load_u8(addr)? as u32;
         state.stack.write_u32(state.sp - 1, val);
         Ok(())
     }
 
     fn i32_load16_s(&self, m: MemArg, state: &mut Self::State) -> Result<(), Self::Error> {
         let addr = Memory::effective_address(state.stack.read_u32(state.sp - 1), m.offset)?;
-        let val = state.memory.load_u16(addr)? as i16 as i32;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        let val = memory.load_u16(addr)? as i16 as i32;
         state.stack.write_u32(state.sp - 1, val as u32);
         Ok(())
     }
 
     fn i32_load16_u(&self, m: MemArg, state: &mut Self::State) -> Result<(), Self::Error> {
         let addr = Memory::effective_address(state.stack.read_u32(state.sp - 1), m.offset)?;
-        let val = state.memory.load_u16(addr)? as u32;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        let val = memory.load_u16(addr)? as u32;
         state.stack.write_u32(state.sp - 1, val);
         Ok(())
     }
 
     fn i64_load8_s(&self, m: MemArg, state: &mut Self::State) -> Result<(), Self::Error> {
         let addr = Memory::effective_address(state.stack.read_u32(state.sp - 1), m.offset)?;
-        let val = state.memory.load_u8(addr)? as i8 as i64 as u64;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        let val = memory.load_u8(addr)? as i8 as i64 as u64;
         state.stack.write_u64(state.sp - 1, val);
         state.sp += 1;
         Ok(())
@@ -641,7 +682,10 @@ impl BaseVisitor for Interpreter {
 
     fn i64_load8_u(&self, m: MemArg, state: &mut Self::State) -> Result<(), Self::Error> {
         let addr = Memory::effective_address(state.stack.read_u32(state.sp - 1), m.offset)?;
-        let val = state.memory.load_u8(addr)? as u64;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        let val = memory.load_u8(addr)? as u64;
         state.stack.write_u64(state.sp - 1, val);
         state.sp += 1;
         Ok(())
@@ -649,7 +693,10 @@ impl BaseVisitor for Interpreter {
 
     fn i64_load16_s(&self, m: MemArg, state: &mut Self::State) -> Result<(), Self::Error> {
         let addr = Memory::effective_address(state.stack.read_u32(state.sp - 1), m.offset)?;
-        let val = state.memory.load_u16(addr)? as i16 as i64 as u64;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        let val = memory.load_u16(addr)? as i16 as i64 as u64;
         state.stack.write_u64(state.sp - 1, val);
         state.sp += 1;
         Ok(())
@@ -657,7 +704,10 @@ impl BaseVisitor for Interpreter {
 
     fn i64_load16_u(&self, m: MemArg, state: &mut Self::State) -> Result<(), Self::Error> {
         let addr = Memory::effective_address(state.stack.read_u32(state.sp - 1), m.offset)?;
-        let val = state.memory.load_u16(addr)? as u64;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        let val = memory.load_u16(addr)? as u64;
         state.stack.write_u64(state.sp - 1, val);
         state.sp += 1;
         Ok(())
@@ -665,7 +715,10 @@ impl BaseVisitor for Interpreter {
 
     fn i64_load32_s(&self, m: MemArg, state: &mut Self::State) -> Result<(), Self::Error> {
         let addr = Memory::effective_address(state.stack.read_u32(state.sp - 1), m.offset)?;
-        let val = state.memory.load_u32(addr)? as i32 as i64 as u64;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        let val = memory.load_u32(addr)? as i32 as i64 as u64;
         state.stack.write_u64(state.sp - 1, val);
         state.sp += 1;
         Ok(())
@@ -673,7 +726,10 @@ impl BaseVisitor for Interpreter {
 
     fn i64_load32_u(&self, m: MemArg, state: &mut Self::State) -> Result<(), Self::Error> {
         let addr = Memory::effective_address(state.stack.read_u32(state.sp - 1), m.offset)?;
-        let val = state.memory.load_u32(addr)? as u64;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        let val = memory.load_u32(addr)? as u64;
         state.stack.write_u64(state.sp - 1, val);
         state.sp += 1;
         Ok(())
@@ -683,7 +739,10 @@ impl BaseVisitor for Interpreter {
         state.sp -= 2;
         let val = state.stack.read_u32(state.sp + 1);
         let addr = Memory::effective_address(state.stack.read_u32(state.sp), m.offset)?;
-        state.memory.store_u32(addr, val)?;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        memory.store_u32(addr, val)?;
         Ok(())
     }
 
@@ -691,7 +750,10 @@ impl BaseVisitor for Interpreter {
         state.sp -= 3;
         let val = state.stack.read_u64(state.sp + 1);
         let addr = Memory::effective_address(state.stack.read_u32(state.sp), m.offset)?;
-        state.memory.store_u64(addr, val)?;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        memory.store_u64(addr, val)?;
         Ok(())
     }
 
@@ -699,7 +761,10 @@ impl BaseVisitor for Interpreter {
         state.sp -= 2;
         let val = state.stack.read_u32(state.sp + 1);
         let addr = Memory::effective_address(state.stack.read_u32(state.sp), m.offset)?;
-        state.memory.store_u32(addr, val)?;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        memory.store_u32(addr, val)?;
         Ok(())
     }
 
@@ -707,7 +772,10 @@ impl BaseVisitor for Interpreter {
         state.sp -= 3;
         let val = state.stack.read_u64(state.sp + 1);
         let addr = Memory::effective_address(state.stack.read_u32(state.sp), m.offset)?;
-        state.memory.store_u64(addr, val)?;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        memory.store_u64(addr, val)?;
         Ok(())
     }
 
@@ -715,7 +783,10 @@ impl BaseVisitor for Interpreter {
         state.sp -= 2;
         let val = state.stack.read_u32(state.sp + 1) as u8;
         let addr = Memory::effective_address(state.stack.read_u32(state.sp), m.offset)?;
-        state.memory.store_u8(addr, val)?;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        memory.store_u8(addr, val)?;
         Ok(())
     }
 
@@ -723,7 +794,10 @@ impl BaseVisitor for Interpreter {
         state.sp -= 2;
         let val = state.stack.read_u32(state.sp + 1) as u16;
         let addr = Memory::effective_address(state.stack.read_u32(state.sp), m.offset)?;
-        state.memory.store_u16(addr, val)?;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        memory.store_u16(addr, val)?;
         Ok(())
     }
 
@@ -731,7 +805,10 @@ impl BaseVisitor for Interpreter {
         state.sp -= 3;
         let val = state.stack.read_u64(state.sp + 1) as u8;
         let addr = Memory::effective_address(state.stack.read_u32(state.sp), m.offset)?;
-        state.memory.store_u8(addr, val)?;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        memory.store_u8(addr, val)?;
         Ok(())
     }
 
@@ -739,7 +816,10 @@ impl BaseVisitor for Interpreter {
         state.sp -= 3;
         let val = state.stack.read_u64(state.sp + 1) as u16;
         let addr = Memory::effective_address(state.stack.read_u32(state.sp), m.offset)?;
-        state.memory.store_u16(addr, val)?;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        memory.store_u16(addr, val)?;
         Ok(())
     }
 
@@ -747,17 +827,23 @@ impl BaseVisitor for Interpreter {
         state.sp -= 3;
         let val = state.stack.read_u64(state.sp + 1) as u32;
         let addr = Memory::effective_address(state.stack.read_u32(state.sp), m.offset)?;
-        state.memory.store_u32(addr, val)?;
+        let Some(ref memory) = state.memories[m.memidx as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        memory.store_u32(addr, val)?;
         Ok(())
     }
 
-    fn memory_size(&self, state: &mut Self::State) -> Result<(), Self::Error> {
-        state.stack.write_u32(state.sp, state.memory.size());
+    fn memory_size(&self, i: i32, state: &mut Self::State) -> Result<(), Self::Error> {
+        let Some(ref memory) = state.memories[i as usize] else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
+        state.stack.write_u32(state.sp, memory.size());
         state.sp += 1;
         Ok(())
     }
 
-    fn memory_grow(&self, state: &mut Self::State) -> Result<(), Self::Error> {
+    fn memory_grow(&self, i: i32, state: &mut Self::State) -> Result<(), Self::Error> {
         let n = state.stack.read_u32(state.sp - 1);
 
         // To grow memory we need to mutate the inside of the Rc<Memory>
@@ -772,10 +858,15 @@ impl BaseVisitor for Interpreter {
         // able to grow the memory)
 
         // Drop the memory reference
-        state.clear_memory();
+        state.memories[i as usize] = None;
 
         // Look up what _should_ be the final unique reference to this memory
-        let memory = state.store.get_memory_mut(state.module);
+        let Some(memory) = state.store.get_memory_mut(MemRef {
+            module: state.module,
+            index: i as u16,
+        }) else {
+            return Err(InterpreterBreak::Trap(TrapReason::InvalidMemoryIndex));
+        };
         let result: Result<u32, MemoryError> = if memory.is_zero() {
             Err(MemoryError::OutOfMemory)
         } else if let Some(memory) = memory.get_mut() {
@@ -786,7 +877,7 @@ impl BaseVisitor for Interpreter {
             return Err(InterpreterBreak::Trap(TrapReason::MemoryRefNotUnique));
         };
 
-        state.memory = memory.clone();
+        state.memories[i as usize] = Some(memory.clone());
 
         match result {
             Ok(old_size) => {
@@ -1499,7 +1590,13 @@ impl IrVisitor for Interpreter {
             // Restore the old module context outside this frame
             let restore_module = state.module.0.wrapping_sub(call_frame.module_delta as u8);
             state.module = ModuleRef(restore_module);
-            state.memory = state.store.get_memory(state.module).clone();
+            for mem_i in 0..MAX_LINEAR_MEMORIES {
+                let mem_ref = MemRef {
+                    module: ModuleRef(state.module.0),
+                    index: mem_i as u16,
+                };
+                state.memories[mem_i] = state.store.get_memory(mem_ref).cloned();
+            }
             state.table = state.store.get_table(state.module).clone();
         }
 

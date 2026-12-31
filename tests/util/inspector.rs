@@ -90,8 +90,8 @@ impl<'a, S, E, T: BaseVisitor<State = S, Error = E>> BaseVisitor for Inspector<'
     visit_fn!(i64_store32, m: MemArg);
 
     // Memory instructions - size/grow
-    visit_fn!(memory_size);
-    visit_fn!(memory_grow);
+    visit_fn!(memory_size, i: i32);
+    visit_fn!(memory_grow, i: i32);
 
     // Numeric instructions - const
     visit_fn!(i32_const, n: i32);

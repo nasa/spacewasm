@@ -4,8 +4,8 @@
 mod tests {
     use crate::{
         AllocError, BaseVisitor, Engine, Interpreter, InterpreterResult, InterpreterRunner,
-        InvokeError, IrVisitor, MemArg, MemType, Memory, MemoryKind, Module, ModuleRef, ResultType,
-        ResumeError, ValType, Value, WasmRef,
+        InvokeError, IrVisitor, MemArg, MemRef, MemType, Memory, MemoryKind, Module, ModuleRef,
+        ResultType, ResumeError, ValType, Value, WasmRef,
     };
     use crate::{
         CodeBuilder, CompilerOptions, ControlFrame, DecoderStack, HostFunction, HostFunctionBreak,
@@ -58,7 +58,7 @@ mod tests {
             types: crate::Vec::zero().into(),
             functions: crate::Vec::zero().into(),
             table: None,
-            memory: Some(MemoryKind::Owned(
+            memories: crate::Box::new(crate::vec![MemoryKind::Owned(
                 crate::Rc::new(
                     Memory::new(
                         MemType {
@@ -73,7 +73,8 @@ mod tests {
                     .unwrap(),
                 )
                 .unwrap(),
-            )),
+            )])
+            .unwrap(),
             globals: crate::Vec::zero().into(),
             start: None,
             imports: crate::Vec::zero().into(),
@@ -91,7 +92,13 @@ mod tests {
             }
         }
 
-        engine.memory = engine.store.get_memory(ModuleRef(0)).clone();
+        for mem_i in 0..crate::MAX_LINEAR_MEMORIES {
+            let mem_ref = MemRef {
+                module: ModuleRef(0),
+                index: mem_i as u16,
+            };
+            engine.memories[mem_i] = engine.store.get_memory(mem_ref).cloned();
+        }
         engine.table = engine.store.get_table(ModuleRef(0)).clone();
 
         f(&mut engine);
@@ -318,7 +325,11 @@ mod tests {
     fn test_i32_load() {
         with_test_context(|state| {
             // Store a value in memory
-            state.memory.store_u32(100, 0x12345678).unwrap();
+            state.memories[0]
+                .as_ref()
+                .unwrap()
+                .store_u32(100, 0x12345678)
+                .unwrap();
 
             // Push address onto stack
             state.stack.write_u32(0, 100);
@@ -329,6 +340,7 @@ mod tests {
                     MemArg {
                         align: 2,
                         offset: 0,
+                        memidx: 0,
                     },
                     state,
                 )
@@ -342,7 +354,11 @@ mod tests {
     #[test]
     fn test_i32_load_with_offset() {
         with_test_context(|state| {
-            state.memory.store_u32(108, 0xDEADBEEF).unwrap();
+            state.memories[0]
+                .as_ref()
+                .unwrap()
+                .store_u32(108, 0xDEADBEEF)
+                .unwrap();
 
             state.stack.write_u32(0, 100);
             state.sp = 1;
@@ -352,6 +368,7 @@ mod tests {
                     MemArg {
                         align: 2,
                         offset: 8,
+                        memidx: 0,
                     },
                     state,
                 )
@@ -364,7 +381,11 @@ mod tests {
     #[test]
     fn test_i64_load() {
         with_test_context(|state| {
-            state.memory.store_u64(100, 0x123456789ABCDEF0).unwrap();
+            state.memories[0]
+                .as_ref()
+                .unwrap()
+                .store_u64(100, 0x123456789ABCDEF0)
+                .unwrap();
 
             state.stack.write_u32(0, 100);
             state.sp = 1;
@@ -374,6 +395,7 @@ mod tests {
                     MemArg {
                         align: 3,
                         offset: 0,
+                        memidx: 0,
                     },
                     state,
                 )
@@ -387,7 +409,11 @@ mod tests {
     #[test]
     fn test_i32_load8_s() {
         with_test_context(|state| {
-            state.memory.store_u8(100, 0xFF).unwrap(); // -1 in i8
+            state.memories[0]
+                .as_ref()
+                .unwrap()
+                .store_u8(100, 0xFF)
+                .unwrap(); // -1 in i8
 
             state.stack.write_u32(0, 100);
             state.sp = 1;
@@ -397,6 +423,7 @@ mod tests {
                     MemArg {
                         align: 0,
                         offset: 0,
+                        memidx: 0,
                     },
                     state,
                 )
@@ -409,7 +436,11 @@ mod tests {
     #[test]
     fn test_i32_load8_u() {
         with_test_context(|state| {
-            state.memory.store_u8(100, 0xFF).unwrap();
+            state.memories[0]
+                .as_ref()
+                .unwrap()
+                .store_u8(100, 0xFF)
+                .unwrap();
 
             state.stack.write_u32(0, 100);
             state.sp = 1;
@@ -419,6 +450,7 @@ mod tests {
                     MemArg {
                         align: 0,
                         offset: 0,
+                        memidx: 0,
                     },
                     state,
                 )
@@ -431,7 +463,11 @@ mod tests {
     #[test]
     fn test_i32_load16_s() {
         with_test_context(|state| {
-            state.memory.store_u16(100, 0xFFFF).unwrap(); // -1 in i16
+            state.memories[0]
+                .as_ref()
+                .unwrap()
+                .store_u16(100, 0xFFFF)
+                .unwrap(); // -1 in i16
 
             state.stack.write_u32(0, 100);
             state.sp = 1;
@@ -441,6 +477,7 @@ mod tests {
                     MemArg {
                         align: 1,
                         offset: 0,
+                        memidx: 0,
                     },
                     state,
                 )
@@ -453,7 +490,11 @@ mod tests {
     #[test]
     fn test_i32_load16_u() {
         with_test_context(|state| {
-            state.memory.store_u16(100, 0xFFFF).unwrap();
+            state.memories[0]
+                .as_ref()
+                .unwrap()
+                .store_u16(100, 0xFFFF)
+                .unwrap();
 
             state.stack.write_u32(0, 100);
             state.sp = 1;
@@ -463,6 +504,7 @@ mod tests {
                     MemArg {
                         align: 1,
                         offset: 0,
+                        memidx: 0,
                     },
                     state,
                 )
@@ -475,7 +517,11 @@ mod tests {
     #[test]
     fn test_i64_load8_s() {
         with_test_context(|state| {
-            state.memory.store_u8(100, 0xFF).unwrap();
+            state.memories[0]
+                .as_ref()
+                .unwrap()
+                .store_u8(100, 0xFF)
+                .unwrap();
 
             state.stack.write_u32(0, 100);
             state.sp = 1;
@@ -485,6 +531,7 @@ mod tests {
                     MemArg {
                         align: 0,
                         offset: 0,
+                        memidx: 0,
                     },
                     state,
                 )
@@ -498,7 +545,11 @@ mod tests {
     #[test]
     fn test_i64_load32_u() {
         with_test_context(|state| {
-            state.memory.store_u32(100, 0xDEADBEEF).unwrap();
+            state.memories[0]
+                .as_ref()
+                .unwrap()
+                .store_u32(100, 0xDEADBEEF)
+                .unwrap();
 
             state.stack.write_u32(0, 100);
             state.sp = 1;
@@ -508,6 +559,7 @@ mod tests {
                     MemArg {
                         align: 2,
                         offset: 0,
+                        memidx: 0,
                     },
                     state,
                 )
@@ -531,13 +583,17 @@ mod tests {
                     MemArg {
                         align: 2,
                         offset: 0,
+                        memidx: 0,
                     },
                     state,
                 )
                 .unwrap();
 
             assert_eq!(state.sp, 0);
-            assert_eq!(state.memory.load_u32(100).unwrap(), 0x12345678);
+            assert_eq!(
+                state.memories[0].as_ref().unwrap().load_u32(100).unwrap(),
+                0x12345678
+            );
         });
     }
 
@@ -553,12 +609,16 @@ mod tests {
                     MemArg {
                         align: 2,
                         offset: 8,
+                        memidx: 0,
                     },
                     state,
                 )
                 .unwrap();
 
-            assert_eq!(state.memory.load_u32(108).unwrap(), 0xDEADBEEF);
+            assert_eq!(
+                state.memories[0].as_ref().unwrap().load_u32(108).unwrap(),
+                0xDEADBEEF
+            );
         });
     }
 
@@ -574,13 +634,17 @@ mod tests {
                     MemArg {
                         align: 3,
                         offset: 0,
+                        memidx: 0,
                     },
                     state,
                 )
                 .unwrap();
 
             assert_eq!(state.sp, 0);
-            assert_eq!(state.memory.load_u64(100).unwrap(), 0x123456789ABCDEF0);
+            assert_eq!(
+                state.memories[0].as_ref().unwrap().load_u64(100).unwrap(),
+                0x123456789ABCDEF0
+            );
         });
     }
 
@@ -596,13 +660,17 @@ mod tests {
                     MemArg {
                         align: 0,
                         offset: 0,
+                        memidx: 0,
                     },
                     state,
                 )
                 .unwrap();
 
             assert_eq!(state.sp, 0);
-            assert_eq!(state.memory.load_u8(100).unwrap(), 0xFF);
+            assert_eq!(
+                state.memories[0].as_ref().unwrap().load_u8(100).unwrap(),
+                0xFF
+            );
         });
     }
 
@@ -618,13 +686,17 @@ mod tests {
                     MemArg {
                         align: 1,
                         offset: 0,
+                        memidx: 0,
                     },
                     state,
                 )
                 .unwrap();
 
             assert_eq!(state.sp, 0);
-            assert_eq!(state.memory.load_u16(100).unwrap(), 0xFFFF);
+            assert_eq!(
+                state.memories[0].as_ref().unwrap().load_u16(100).unwrap(),
+                0xFFFF
+            );
         });
     }
 
@@ -640,13 +712,17 @@ mod tests {
                     MemArg {
                         align: 0,
                         offset: 0,
+                        memidx: 0,
                     },
                     state,
                 )
                 .unwrap();
 
             assert_eq!(state.sp, 0);
-            assert_eq!(state.memory.load_u8(100).unwrap(), 0xFF);
+            assert_eq!(
+                state.memories[0].as_ref().unwrap().load_u8(100).unwrap(),
+                0xFF
+            );
         });
     }
 
@@ -662,13 +738,17 @@ mod tests {
                     MemArg {
                         align: 2,
                         offset: 0,
+                        memidx: 0,
                     },
                     state,
                 )
                 .unwrap();
 
             assert_eq!(state.sp, 0);
-            assert_eq!(state.memory.load_u32(100).unwrap(), 0xDEADBEEF);
+            assert_eq!(
+                state.memories[0].as_ref().unwrap().load_u32(100).unwrap(),
+                0xDEADBEEF
+            );
         });
     }
 
@@ -852,15 +932,27 @@ mod tests {
             // Store the i64 to memory@200 (addr on stack under the value), then
             // reload it; the low word must survive the stack<->memory trip.
             let stored = state.stack.read_u64(0);
-            state.memory.store_u64(200, stored).unwrap();
-            assert_eq!(state.memory.load_u64(200).unwrap(), 0x0000_0000_9ABC_DEF0);
+            state.memories[0]
+                .as_ref()
+                .unwrap()
+                .store_u64(200, stored)
+                .unwrap();
+            assert_eq!(
+                state.memories[0].as_ref().unwrap().load_u64(200).unwrap(),
+                0x0000_0000_9ABC_DEF0
+            );
 
             // Load a full 64-bit pattern and wrap it back to i32: only the low
             // 32 bits must remain, independent of word order.
-            state.memory.store_u64(208, 0x1122_3344_5566_7788).unwrap();
-            state
-                .stack
-                .write_u64(0, state.memory.load_u64(208).unwrap());
+            state.memories[0]
+                .as_ref()
+                .unwrap()
+                .store_u64(208, 0x1122_3344_5566_7788)
+                .unwrap();
+            state.stack.write_u64(
+                0,
+                state.memories[0].as_ref().unwrap().load_u64(208).unwrap(),
+            );
             state.sp = 2;
             Interpreter.i32_wrap_i64(state).unwrap();
             assert_eq!(state.sp, 1);
@@ -1034,7 +1126,7 @@ mod tests {
         with_test_context(|state| {
             state.sp = 0;
 
-            Interpreter.memory_size(state).unwrap();
+            Interpreter.memory_size(0, state).unwrap();
 
             assert_eq!(state.sp, 1);
             assert_eq!(state.stack.read_u32(0), 1); // 65536 / 65536 = 1 page

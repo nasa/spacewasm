@@ -14,6 +14,13 @@ pub struct WasmRef {
     pub index: u16,
 }
 
+/// A reference to a Wasm memory in the store
+#[derive(Debug, Clone, Copy)]
+pub struct MemRef {
+    pub module: ModuleRef,
+    pub index: u16,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum Import {
     Func { module: ModuleRef, index: u16 },
@@ -345,12 +352,11 @@ impl Store {
                     if e.name == name {
                         // Make sure this is a memory
                         return if let ExportDesc::Mem(mem_i) = e.desc {
-                            // Wasm 1.0 MVP only supports a single memory
-                            if mem_i.0 > 0 {
+                            if mem_i.0 as usize >= module.memories.len() {
                                 return Err(ValidationError::InvalidMemIndex);
                             }
 
-                            match &module.memory {
+                            match &module.memories.get(mem_i.0 as usize) {
                                 None => Err(ValidationError::MemoryNotDefined),
                                 Some(MemoryKind::Owned(memory)) => {
                                     if !memory.mem_type().matches(&expected_ty) {
@@ -359,15 +365,18 @@ impl Store {
 
                                     Ok(Import::Memory {
                                         module: ModuleRef(mi as u8),
-                                        index: 0,
+                                        index: mem_i.0 as u16,
                                     })
                                 }
+                                // c imports b[0]
                                 Some(MemoryKind::Import(i)) => {
                                     // Inherit this import from the chain
                                     // This import should already be resolved to a module with
                                     // an owned memory.
-                                    let Some(MemoryKind::Owned(memory)) =
-                                        &self.modules()[i.0 as usize].memory
+                                    let Some(MemoryKind::Owned(memory)) = &self.modules()
+                                        [i.module.0 as usize]
+                                        .memories
+                                        .get(i.index as usize)
                                     else {
                                         unreachable!()
                                     };
@@ -377,8 +386,8 @@ impl Store {
                                     }
 
                                     Ok(Import::Memory {
-                                        module: *i,
-                                        index: 0,
+                                        module: i.module,
+                                        index: mem_i.0 as u16,
                                     })
                                 }
                                 Some(MemoryKind::ImportHost(i)) => {

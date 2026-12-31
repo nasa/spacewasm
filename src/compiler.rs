@@ -60,6 +60,9 @@ macro_rules! instruction {
             if m.align > alignment!($ty_align) {
                 return Err(ValidationError::AlignmentLargerThanType);
             }
+            if m.memidx as usize > state.module().memories.len() {
+                return Err(ValidationError::InvalidMemIndex);
+            }
 
             state.instr_mem($opcode, m)?;
             Ok(())
@@ -444,18 +447,24 @@ impl<'a> BaseVisitor for Compiler<'a> {
     instruction!(i64_store16, I64_STORE16, mem, 16, (I64 I32) -> ());
     instruction!(i64_store32, I64_STORE32, mem, 32, (I64 I32) -> ());
 
-    fn memory_size(&self, state: &mut Self::State) -> Result<(), Self::Error> {
+    fn memory_size(&self, i: i32, state: &mut Self::State) -> Result<(), Self::Error> {
         state.module().check_memory_defined()?;
+        if i as usize > state.module().memories.len() {
+            return Err(ValidationError::InvalidMemIndex);
+        }
         validate!(state, () -> (I32));
-        state.instr(MEMORY_SIZE)?;
+        state.instr_imm_8_or_32(MEMORY_SIZE, i as u32)?;
         Ok(())
     }
 
-    fn memory_grow(&self, state: &mut Self::State) -> Result<(), Self::Error> {
+    fn memory_grow(&self, i: i32, state: &mut Self::State) -> Result<(), Self::Error> {
         state.module().check_memory_defined()?;
+        if i as usize > state.module().memories.len() {
+            return Err(ValidationError::InvalidMemIndex);
+        }
         validate!(state, (I32) -> (I32));
         if state.options().allow_memory_grow {
-            state.instr(MEMORY_GROW)?;
+            state.instr_imm_8_or_32(MEMORY_GROW, i as u32)?;
             Ok(())
         } else {
             Err(ValidationError::IllegalMemoryGrow)
